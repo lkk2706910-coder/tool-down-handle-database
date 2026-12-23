@@ -1,8 +1,16 @@
 {
   "title": "TF2_EQ1",
-  "headers": ["station", "issue", "wafer handle", "EQ handle", "Monitor item"],
+  "headers": [
+    "EQP vendor",
+    "station",
+    "issue",
+    "wafer handle",
+    "EQ handle",
+    "Monitor item"
+  ],
   "rows": [
     {
+      "EQP vendor": "",
       "station": "RT",
       "issue": "RT down",
       "wafer handle": [
@@ -15,6 +23,7 @@
       "Monitor item": "PA/THK"
     },
     {
+      "EQP vendor": "",
       "station": "FEC",
       "issue": "FEC down",
       "wafer handle": [
@@ -23,7 +32,11 @@
         "確認當下狀態解開異常後再回 FOUP (有可能 load port 上的產品會在 RUN 完成且移動圖示 RUN 到完 RUN 完，才可 Unload)",
         "Unload 所有 load port 回到 FOUP"
       ],
-      "EQ handle": ["check FEC 硬碟", "check FEC POWER", "重設 FEC 電腦"],
+      "EQ handle": [
+        "check FEC 硬碟",
+        "check FEC POWER",
+        "重設 FEC 電腦"
+      ],
       "Monitor item": "THK"
     }
   ]

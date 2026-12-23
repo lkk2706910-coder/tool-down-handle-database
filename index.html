@@ -233,6 +233,7 @@
   .field li { margin: 2px 0; }
   .field img { max-width: 100%; max-height: 240px; display: block; margin: 6px 0; cursor: zoom-in; border: 4px solid var(--ink); image-rendering: auto; }
   .field a { color: #1f4fa3; word-break: break-all; }
+  .field a.btn { color: var(--ink); }
   .book-foot { padding: 10px 16px 14px; display: flex; flex-wrap: wrap; gap: 4px; border-top: 4px solid var(--ink); background: var(--paper-d); }
   .book-foot .sp { flex: 1; }
   @media (max-width: 700px) { .book-body { grid-template-columns: 1fr; } }
@@ -250,6 +251,26 @@
   .imgbox { border: 4px dashed var(--ink-soft); padding: 8px; background: #fffaf0; min-height: 60px; }
   .imgbox img { max-width: 160px; max-height: 110px; display: block; margin-bottom: 6px; border: 2px solid var(--ink); }
   @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } }
+
+  .vtabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .vtabs .tab { background: var(--paper-d); color: var(--ink); }
+  .vtabs .tab.active { background: var(--ink); color: var(--gold); }
+  .vtabs .tab.active .n { color: #fff; }
+  .vtabs .tab .n { color: var(--red); }
+  .ventry { border-bottom: 4px solid var(--ink); padding: 12px 20px 4px; }
+  .ventry:last-child { border-bottom: 0; }
+  .ventry .top { display: flex; gap: 8px; align-items: center; }
+  .ventry h3 { margin: 6px 0 0; font-size: 17px; }
+  .ventry .book-body { padding: 0 0 6px; }
+  .pdfbox { border: 4px solid var(--ink); background: #fffaf0; padding: 8px 10px; }
+  .pdfbox .meta { font-size: 13px; color: var(--ink-soft); }
+  .pdfbox .hits { font-size: 13px; margin-top: 4px; }
+  .pdfbox iframe { width: 100%; height: 70vh; border: 4px solid var(--ink); margin-top: 8px; background: #fff; }
+  .pdfimgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-top: 8px; }
+  .pdfimgs figure { margin: 0; }
+  .pdfimgs figcaption { font-size: 12px; color: var(--ink-soft); }
+  .pdfimgs img { max-height: 180px; margin: 0; }
+  .form-pdf { border: 4px dashed var(--ink-soft); padding: 8px; background: #fffaf0; margin-bottom: 6px; }
 
   #lightbox { z-index: 80; align-items: center; cursor: zoom-out; }
   #lightbox img { max-width: 96vw; max-height: 92vh; border: 4px solid #fff; background: #fff; }
@@ -425,8 +446,16 @@
     { k: 'keywords', label: '關鍵字',     hint: '用逗號或空白分隔' },
     { k: 'updated',  label: '更新日期',   hint: '例：2026/12/23' },
     { k: 'link',     label: '文件連結',   type: 'link', wide: true, hint: '原始手冊 / SOP 的網址或路徑' },
-    { k: 'image',    label: '圖片',       type: 'img' }
+    { k: 'image',    label: '圖片',       type: 'img' },
+    { k: 'pdf',      label: 'PDF 檔案',   type: 'pdf', wide: true }
   ];
+  // PDF 上傳: 原檔存 manuals/ (file_store.aspx); 每頁文字 + 圖片另存 data_pdf_<id>.json
+  const FILE_API_URL = 'file_store.aspx';
+  const PDF_URL_RE = /^manuals\/(\d{8}_\d{6}_[0-9a-f]{8})\.pdf$/;
+  const MAX_PDF_BYTES = 50 * 1024 * 1024;
+  const MAX_PDF_TEXT = 300000;          // 擷取文字上限 (字元)
+  const MAX_PDF_IMAGES = 150;           // 擷取圖片上限 (張)
+  const MAX_PDF_IMG_CHARS = 30000000;   // 圖片 base64 總量上限
 
   // 館藏來源: 每個來源對應一個 data_store key (= 一個 JSON 檔)
   const SOURCES = [
@@ -438,6 +467,7 @@
     { key: 'manual',   shelf: 'manual', prefix: 'TM', label: 'Tool Manual',           type: 'records', file: 'data_manual.json',
       listKey: 'manuals', fields: MANUAL_FIELDS, noun: '手冊' }
   ];
+  const NO_VENDOR = '未指定 Vendor';
   const SRC = {}; SOURCES.forEach(s => { SRC[s.key] = s; });
   const CODE_RE = /\[\s*((?:TD|RU|DC|PL|TM)-\d+)\s*\]/g;
 
@@ -573,6 +603,10 @@
       if (!data) return;
       if (src.type === 'table') {
         const headers = Array.isArray(data.headers) ? data.headers : [];
+        // Tool Down: 書背依 EQP vendor 分, 點進去再依系統 (RT / FI…) 分類
+        const vendorCol = src.key === 'tooldown' ? headers.find(h => /vendor|廠商|供應商/i.test(h)) : null;
+        const stationCol = src.key === 'tooldown'
+          ? (headers.find(h => h !== vendorCol && /station|system|module|系統/i.test(h)) || headers.find(h => h !== vendorCol)) : null;
         (data.rows || []).forEach((row, idx) => {
           const fields = headers.map(h => {
             const v = row[h];
@@ -581,17 +615,31 @@
                      images: valueImages(v), wide: text.length > 60 || Array.isArray(v) || valueImages(v).length > 0 };
           });
           if (!fields.some(f => f.text.trim() || f.images.length)) return;      // 全空列不上架
-          const filled = fields.filter(f => f.text.trim());
+          const filled = fields.filter(f => f.text.trim() && f.label !== vendorCol);
           const title = filled.slice(0, 2).map(f => oneLine(f.text)).join(' ／ ') || '(未命名)';
           const facets = {};
-          if (headers[0] && oneLine(valueText(row[headers[0]]))) facets[headers[0]] = oneLine(valueText(row[headers[0]]));
-          out.push(makeBook(src, idx, title, (data.title || src.label), fields, facets));
+          const facetCols = src.key === 'tooldown' ? [vendorCol, stationCol] : [headers[0]];
+          facetCols.forEach(h => { if (h && oneLine(valueText(row[h]))) facets[h] = oneLine(valueText(row[h])); });
+          const book = makeBook(src, idx, title, (data.title || src.label), fields, facets);
+          if (src.key === 'tooldown') {
+            book.vendor = (vendorCol && oneLine(valueText(row[vendorCol]))) || NO_VENDOR;
+            book.station = (stationCol && oneLine(valueText(row[stationCol]))) || '未分類';
+            book.vendorCol = vendorCol; book.stationCol = stationCol;
+            book.sub = book.vendor + ' · ' + book.sub;
+          }
+          out.push(book);
         });
       } else {
         const list = Array.isArray(data[src.listKey]) ? data[src.listKey] : [];
         list.forEach((rec, idx) => {
           const fields = src.fields.map(f => {
-            const raw = rec[f.k] == null ? '' : String(rec[f.k]);
+            const raw = (rec[f.k] == null || f.type === 'pdf') ? '' : String(rec[f.k]);
+            if (f.type === 'pdf') {
+              const pdf = rec.pdf && PDF_URL_RE.test(rec.pdf.url || '') ? rec.pdf : null;
+              const pageTexts = pdf && Array.isArray(rec.pdfPages) ? rec.pdfPages.map(x => String(x || '')) : [];
+              return { label: f.label, text: pdf ? (pdf.name || '') + '\n' + pageTexts.join('\n') : '', images: [], wide: true, key: f.k,
+                       pdf: pdf, pageTexts: pageTexts };
+            }
             if (f.type === 'img') return { label: f.label, text: '', images: raw ? [raw] : [], wide: false, key: f.k };
             const lines = f.list ? raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : null;
             return { label: f.label, text: raw, list: lines && lines.length > 1 ? lines : null, images: [],
@@ -702,6 +750,20 @@
       '<span class="band"></span><span class="t">' + esc(b.title.slice(0, 22)) + '</span><span class="band"></span>' +
       '<span class="c">' + b.code.replace('-', '<br>') + '</span></button></div>';
   }
+  function vendorGroups() {
+    const map = new Map();
+    books.forEach(b => { if (b.vendor) { if (!map.has(b.vendor)) map.set(b.vendor, []); map.get(b.vendor).push(b); } });
+    return map;
+  }
+  function vendorSpineHTML(name, list) {
+    const h = hash('vendor' + name);
+    const pal = SPINE_COLORS.handle;
+    const stations = new Set(list.map(b => b.station)).size;
+    return '<div class="slot"><button class="spine" data-vendor="' + esc(name) + '" title="' + esc(name + '：' + stations + ' 個系統、' + list.length + ' 筆') + '" ' +
+      'style="height:' + (150 + (h % 3) * 9) + 'px;width:56px;font-size:15px;background:' + pal[(h >>> 5) % pal.length] + '">' +
+      '<span class="band"></span><span class="t">' + esc(name.slice(0, 22)) + '</span><span class="band"></span>' +
+      '<span class="c">' + list.length + ' 筆</span></button></div>';
+  }
   function actionsHTML(shelfKey) {
     return SOURCES.filter(s => s.shelf === shelfKey).map(s =>
       s.type === 'records'
@@ -711,14 +773,21 @@
   function bookcaseHTML(k) {
     const list = books.filter(b => b.shelf === k);
     const MAX = 80;
+    let spines = '';
+    if (k === 'handle') {                          // Tool Down: 一個 vendor 一本; 其餘 (內規) 照舊一筆一本
+      vendorGroups().forEach((vl, name) => { spines += vendorSpineHTML(name, vl); });
+      spines += list.filter(b => !b.vendor).slice(0, MAX).map(spineHTML).join('');
+    } else {
+      spines = list.slice(0, MAX).map(spineHTML).join('') +
+        (list.length > MAX ? '<button class="btn small more-spine" data-goshelf="' + k + '">…還有 ' + (list.length - MAX) + ' 冊</button>' : '');
+    }
     return '<section class="bookcase px"><div class="bookcase-head">' +
       '<span class="plate px">' + esc(SHELVES[k].name) + '</span><span class="zh">' + esc(SHELVES[k].zh) + '</span>' +
       '<span class="count">' + list.length + ' 冊</span>' +
       '<button class="btn small" data-goshelf="' + k + '">進入書區 ▶</button></div>' +
       '<div class="spines">' +
       (list.length
-        ? list.slice(0, MAX).map(spineHTML).join('') +
-          (list.length > MAX ? '<button class="btn small more-spine" data-goshelf="' + k + '">…還有 ' + (list.length - MAX) + ' 冊</button>' : '')
+        ? spines
         : '<div class="empty-shelf">這個書櫃還沒有藏書。' + actionsHTML(k) + '</div>') +
       '</div></section>';
   }
@@ -753,7 +822,28 @@
 
   /* ================= 翻開一本書 ================= */
   let openCode = null;
+  function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function pdfFieldHTML(f) {
+    const pdf = f.pdf, url = esc(pdf.url);
+    const tk = tokens(view.q);
+    const hits = [];
+    if (tk.length) f.pageTexts.forEach((t, i) => { const lc = t.toLowerCase(); if (tk.some(k => lc.indexOf(k) >= 0)) hits.push(i + 1); });
+    const hasText = f.pageTexts.some(t => t.trim());
+    return '<div class="field wide"><span class="lab">' + esc(f.label) + '</span><div class="pdfbox">' +
+      '<div><b>📄 ' + esc(pdf.name || 'PDF') + '</b></div>' +
+      '<div class="meta">' + fmtSize(pdf.size || 0) + ' · ' + (pdf.pages || '?') + ' 頁 · 已擷取圖片 ' + (pdf.images || 0) + ' 張' +
+      (hasText ? '' : ' · ⚠ 沒有可擷取的文字（可能是掃描檔），搜尋與 AI 讀不到內文') +
+      (pdf.truncated ? ' · ⚠ 內容過多，只擷取到上限為止' : '') + '</div>' +
+      (hits.length ? '<div class="hits">🔎 關鍵字出現在：' + hits.slice(0, 30).map(n =>
+        '<a href="' + url + '#page=' + n + '" target="_blank" rel="noopener">p.' + n + '</a>').join('、') + '</div>' : '') +
+      '<div><a class="btn small" href="' + url + '" target="_blank" rel="noopener">開啟 PDF ↗</a>' +
+      '<button class="btn small paper" data-act="pdfview" data-url="' + url + '">在此預覽</button>' +
+      (pdf.images ? '<button class="btn small paper" data-act="pdfimgs" data-url="' + url + '">顯示擷取的圖片 (' + pdf.images + ')</button>' : '') +
+      '</div><div data-pdfview></div><div class="pdfimgs" data-pdfimgs></div></div></div>';
+  }
   function fieldHTML(f) {
+    if (f.pdf) return pdfFieldHTML(f);
+    if (f.key === 'pdf') return '';
     let inner = '';
     if (f.list && f.list.length) inner += '<ol>' + f.list.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>';
     else if (f.link && /^(https?:)?\/\//i.test(f.text.trim())) inner += '<a href="' + esc(f.text.trim()) + '" target="_blank" rel="noopener noreferrer">' + esc(f.text.trim()) + '</a>';
@@ -765,7 +855,7 @@
   function openBook(code) {
     const b = byCode[code];
     if (!b) { toast('找不到索書號 ' + code, true); return; }
-    openCode = code;
+    openCode = code; vendorOpen = null;
     const box = $('bookBox');
     box.style.setProperty('--cover', SHELVES[b.shelf].color);
     const body = b.fields.map(fieldHTML).join('') || '<div class="field wide">（這本書還沒有內容）</div>';
@@ -778,26 +868,91 @@
       '<span class="srcname">' + esc(SHELVES[b.shelf].name) + ' › ' + esc(b.src.label) + '</span></div>' +
       '<h2 id="bookTitle">' + esc(b.title) + '</h2>' + (b.sub ? '<div class="subt">' + esc(b.sub) + '</div>' : '') + '</div>' +
       '<div class="book-body">' + body + '</div>' +
-      '<div class="book-foot">' + edit + '<span class="sp"></span>' +
+      '<div class="book-foot">' + edit +
+      (b.vendor ? '<button class="btn small paper" data-act="vendor">◀ ' + esc(b.vendor) + ' 全部系統</button>' : '') + '<span class="sp"></span>' +
       '<button class="btn small blue" data-act="ask">問館員這本書</button>' +
       '<button class="btn small paper" data-act="close">闔上</button></div>';
     $('bookOv').classList.add('show');
     $('bookOv').scrollTop = 0;
     box.querySelector('[data-act=close]').focus();
   }
-  function closeBook() { $('bookOv').classList.remove('show'); openCode = null; }
+  function closeBook() { $('bookOv').classList.remove('show'); openCode = null; vendorOpen = null; }
+  // Vendor 書: 先選系統 (RT / FI…), 再看該系統的處理項目
+  let vendorOpen = null;       // { name, station }
+  function openVendor(name, station) {
+    const list = vendorGroups().get(name);
+    if (!list) { toast('找不到 vendor：' + name, true); return; }
+    const stations = [];
+    list.forEach(b => { if (stations.indexOf(b.station) < 0) stations.push(b.station); });
+    if (stations.indexOf(station) < 0) station = stations[0];
+    openCode = null; vendorOpen = { name: name, station: station };
+    const box = $('bookBox');
+    box.style.setProperty('--cover', SHELVES.handle.color);
+    const items = list.filter(b => b.station === station);
+    box.innerHTML =
+      '<button class="btn small red book-close" data-act="close" aria-label="關閉">✕</button>' +
+      '<div class="book-head"><div class="top"><span class="code">VENDOR</span>' +
+      '<span class="srcname">Tool Down Handle › EQP vendor</span></div>' +
+      '<h2 id="bookTitle">' + esc(name) + '</h2><div class="subt">' + stations.length + ' 個系統 · ' + list.length + ' 筆處理項目</div>' +
+      '<div class="vtabs" role="tablist">' + stations.map(st =>
+        '<button class="tab px' + (st === station ? ' active' : '') + '" role="tab" aria-selected="' + (st === station) + '" data-act="vstation" data-st="' + esc(st) + '">' +
+        esc(st) + '<span class="n">' + list.filter(b => b.station === st).length + '</span></button>').join('') + '</div></div>' +
+      '<div class="ventries">' + items.map(b =>
+        '<section class="ventry"><div class="top"><span class="code">' + b.code + '</span>' +
+        '<button class="btn small paper" data-open="' + b.code + '">單獨翻開</button></div>' +
+        '<h3>' + esc(b.title) + '</h3><div class="book-body">' +
+        b.fields.filter(f => f.label !== b.vendorCol && f.label !== b.stationCol).map(fieldHTML).join('') + '</div></section>').join('') + '</div>' +
+      '<div class="book-foot"><a class="btn small" href="editor.html#tooldown">✎ 到編輯桌修改</a><span class="sp"></span>' +
+      '<button class="btn small blue" data-act="ask">問館員這個 vendor</button>' +
+      '<button class="btn small paper" data-act="close">闔上</button></div>';
+    $('bookOv').classList.add('show');
+    const act = box.querySelector('.vtabs .active'); if (act) act.focus();
+  }
   $('bookOv').addEventListener('click', e => {
     if (e.target === $('bookOv')) return closeBook();
     if (e.target.tagName === 'IMG') { showLightbox(e.target.src); return; }
+    const op = e.target.closest('[data-open]');
+    if (op) { openBook(op.dataset.open); return; }
     const act = e.target.closest('[data-act]');
     if (!act) return;
     const b = byCode[openCode];
     const a = act.dataset.act;
     if (a === 'close') closeBook();
+    else if (a === 'vstation') openVendor(vendorOpen.name, act.dataset.st);
+    else if (a === 'vendor') openVendor(b.vendor, b.station);
+    else if (a === 'ask' && vendorOpen) {
+      const v = vendorOpen; closeBook();
+      openAI('請整理 EQP vendor「' + v.name + '」的 tool down 處理重點，依系統（' + v.station + ' 等）分類說明。');
+    }
     else if (a === 'edit') { closeBook(); openForm(b.src, b.idx); }
     else if (a === 'del') deleteRecord(b);
+    else if (a === 'pdfview') {
+      const holder = act.closest('.pdfbox').querySelector('[data-pdfview]');
+      if (holder.firstChild) { holder.innerHTML = ''; act.textContent = '在此預覽'; }
+      else if (PDF_URL_RE.test(act.dataset.url)) {
+        holder.innerHTML = '<iframe title="PDF 預覽" src="' + esc(act.dataset.url) + '"></iframe>'; act.textContent = '收起預覽';
+      }
+    }
+    else if (a === 'pdfimgs') showPdfImages(act);
     else if (a === 'ask') { closeBook(); openAI('請整理 [' + b.code + ']「' + b.title + '」的重點，並列出館藏中相關的其他資料。'); }
   });
+
+  async function showPdfImages(btn) {
+    const holder = btn.closest('.pdfbox').querySelector('[data-pdfimgs]');
+    if (holder.firstChild) { holder.innerHTML = ''; return; }
+    const m = PDF_URL_RE.exec(btn.dataset.url);
+    if (!m) return;
+    holder.textContent = '載入圖片中…';
+    try {
+      const r = await fetchJson(storeUrl('pdf_' + m[1]));
+      const pages = (r.data && r.data.pages) || [];
+      let html = '';
+      pages.forEach(pg => (pg.images || []).forEach(src => {
+        if (/^data:image\//.test(src)) html += '<figure><img src="' + esc(src) + '" alt="PDF 第 ' + pg.page + ' 頁的圖片"><figcaption>p.' + pg.page + '</figcaption></figure>';
+      }));
+      holder.innerHTML = html || '（沒有圖片）';
+    } catch (e) { holder.textContent = '圖片載入失敗：' + e.message; }
+  }
 
   function showLightbox(src) { $('lightbox').querySelector('img').src = src; $('lightbox').classList.add('show'); }
   $('lightbox').addEventListener('click', () => $('lightbox').classList.remove('show'));
@@ -817,7 +972,7 @@
   }
   function openForm(src, idx) {
     const rec = idx >= 0 ? ensureList(src)[idx] : {};
-    formCtx = { src: src, idx: idx, imgs: {} };
+    formCtx = { src: src, idx: idx, imgs: {}, pdf: rec.pdf || null, pdfFile: null };
     src.fields.forEach(f => { if (f.type === 'img') formCtx.imgs[f.k] = rec[f.k] || ''; });
     const box = $('formBox');
     box.style.setProperty('--cover', SHELVES[src.shelf].color);
@@ -830,6 +985,11 @@
         const id = 'f_' + f.k, v = rec[f.k] == null ? '' : String(rec[f.k]);
         const lab = '<label for="' + id + '">' + esc(f.label) + (f.req ? ' <span class="req">*</span>' : '') + '</label>';
         const hint = f.hint ? '<span class="hint">' + esc(f.hint) + '</span>' : '';
+        if (f.type === 'pdf') {
+          return '<div class="f wide">' + lab + '<div class="form-pdf" data-pdfbox></div>' +
+            '<input type="file" accept="application/pdf,.pdf" id="' + id + '" data-pdffile="1">' +
+            '<span class="hint">上限 50MB。儲存時會自動擷取每頁文字與圖片並存成 JSON，讓搜尋與 AI 館員讀得到內文。</span></div>';
+        }
         if (f.type === 'img') {
           return '<div class="f">' + lab + '<div class="imgbox" data-img="' + f.k + '" tabindex="0"></div>' +
             '<input type="file" accept="image/*" id="' + id + '" data-imgfile="' + f.k + '">' +
@@ -840,7 +1000,7 @@
       }).join('') + '</div>' +
       '<div class="book-foot"><span class="sp"></span><button class="btn small paper" type="button" data-act="cancel">取消</button>' +
       '<button class="btn small green" type="submit">💾 儲存上架</button></div></form>';
-    renderFormImgs();
+    renderFormImgs(); renderFormPdf();
     $('formOv').classList.add('show');
     $('formOv').scrollTop = 0;
     const first = box.querySelector('input[type=text], textarea'); if (first) first.focus();
@@ -851,6 +1011,15 @@
       el.innerHTML = v ? '<img src="' + esc(v) + '" alt=""><button class="btn small red" type="button" data-rmimg="' + k + '">移除圖片</button>'
                        : '<span class="hint">（尚無圖片）</span>';
     });
+  }
+  function renderFormPdf() {
+    const el = $('formBox').querySelector('[data-pdfbox]');
+    if (!el) return;
+    if (formCtx.pdfFile) el.innerHTML = '📄 ' + esc(formCtx.pdfFile.name) + '（' + fmtSize(formCtx.pdfFile.size) + '，儲存時上傳）' +
+      '<button class="btn small red" type="button" data-rmpdf="1">取消</button>';
+    else if (formCtx.pdf) el.innerHTML = '📄 ' + esc(formCtx.pdf.name || 'PDF') + '（已上傳）' +
+      '<button class="btn small red" type="button" data-rmpdf="1">移除 PDF</button>';
+    else el.innerHTML = '<span class="hint">（尚無 PDF）</span>';
   }
   function closeForm() { $('formOv').classList.remove('show'); formCtx = null; }
   // 圖片轉 base64 (過大時縮到長邊 1400px, 避免 JSON 檔暴增)
@@ -880,6 +1049,14 @@
     catch (e) { toast(e.message, true); }
   }
   $('formOv').addEventListener('change', e => {
+    if (e.target.dataset && e.target.dataset.pdffile && e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { toast('請選擇 PDF 檔', true); e.target.value = ''; return; }
+      if (file.size > MAX_PDF_BYTES) { toast('PDF 超過 50MB 上限', true); e.target.value = ''; return; }
+      formCtx.pdfFile = file; renderFormPdf();
+      const t = $('f_title'); if (t && !t.value.trim()) t.value = file.name.replace(/\.pdf$/i, '');
+      return;
+    }
     const k = e.target.dataset && e.target.dataset.imgfile;
     if (k && e.target.files && e.target.files[0]) setFormImg(k, e.target.files[0]);
   });
@@ -891,6 +1068,11 @@
     }
   });
   $('formOv').addEventListener('click', e => {
+    if (e.target.closest('[data-rmpdf]')) {
+      if (formCtx.pdfFile) { formCtx.pdfFile = null; const inp = $('f_pdf'); if (inp) inp.value = ''; }
+      else formCtx.pdf = null;
+      renderFormPdf(); return;
+    }
     const rm = e.target.closest('[data-rmimg]');
     if (rm) { formCtx.imgs[rm.dataset.rmimg] = ''; renderFormImgs(); return; }
     if (e.target.closest('[data-act=cancel]')) closeForm();
@@ -901,23 +1083,39 @@
     const rec = idx >= 0 ? Object.assign({}, list[idx]) : {};
     for (const f of src.fields) {
       if (f.type === 'img') { rec[f.k] = formCtx.imgs[f.k] || ''; continue; }
+      if (f.type === 'pdf') continue;
       const el = $('f_' + f.k);
       const v = el.value.trim();
       if (f.req && !v) { toast('請填寫「' + f.label + '」', true); el.focus(); return; }
       rec[f.k] = v;
     }
     if (!rec.id) rec.id = src.key + '-' + new Date().toISOString().slice(0, 10) + '-' + Math.random().toString(36).slice(2, 7);
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+    const oldPdfUrl = idx >= 0 && list[idx].pdf ? list[idx].pdf.url : '';
+    let uploadedUrl = '', pdfNote = '';
+    if (formCtx.pdfFile) {
+      try {
+        const done = await processPdf(formCtx.pdfFile, msg => { btn.textContent = msg; });
+        rec.pdf = done.pdf; rec.pdfPages = done.pageTexts; uploadedUrl = done.pdf.url; pdfNote = done.note;
+      } catch (err) {
+        btn.disabled = false; btn.textContent = '💾 儲存上架';
+        toast('PDF 上傳失敗：' + err.message, true); return;
+      }
+    } else if (!formCtx.pdf) { delete rec.pdf; delete rec.pdfPages; }
     const backup = list.slice();
     let newIdx = idx;
     if (idx >= 0) list[idx] = rec; else { list.unshift(rec); newIdx = 0; }       // 新書放最前面
-    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
     try {
       await saveSource(src);
+      const nowUrl = rec.pdf ? rec.pdf.url : '';
+      if (oldPdfUrl && oldPdfUrl !== nowUrl) removePdf(oldPdfUrl);               // 換檔/移除後清掉舊檔
+      if (pdfNote) setTimeout(() => toast(pdfNote, true), 2800);
       closeForm(); rebuild(); toast('已儲存上架：' + src.prefix + '-' + (newIdx + 1));
       openBook(src.prefix + '-' + (newIdx + 1));
     } catch (err) {
       store[src.key][src.listKey] = backup;
-      btn.disabled = false;
+      if (uploadedUrl) removePdf(uploadedUrl);
+      btn.disabled = false; btn.textContent = '💾 儲存上架';
       toast('儲存失敗：' + err.message + '（需部署在有 data_store.aspx 的 IIS 站台才能寫入）', true);
     }
   });
@@ -925,8 +1123,147 @@
     if (!confirm('確定要把「' + b.code + ' ' + b.title + '」下架刪除嗎？此動作無法復原。')) return;
     const list = ensureList(b.src), backup = list.slice();
     list.splice(b.idx, 1);
-    try { await saveSource(b.src); closeBook(); rebuild(); toast('已刪除 ' + b.code); }
+    const pdfUrl = list.length !== backup.length && backup[b.idx] && backup[b.idx].pdf ? backup[b.idx].pdf.url : '';
+    try { await saveSource(b.src); if (pdfUrl) removePdf(pdfUrl); closeBook(); rebuild(); toast('已刪除 ' + b.code); }
     catch (err) { store[b.src.key][b.src.listKey] = backup; toast('刪除失敗：' + err.message, true); }
+  }
+
+  /* ================= PDF: 擷取文字/圖片 → JSON, 原檔上傳 ================= */
+  let pdfjsPromise = null;
+  function loadPdfjs() {
+    if (!pdfjsPromise) {
+      pdfjsPromise = import('./vendor/pdfjs/pdf.min.js').then(lib => {
+        lib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+        return lib;
+      }).catch(e => { pdfjsPromise = null; throw e; });
+    }
+    return pdfjsPromise;
+  }
+  function getPdfObj(page, id) {
+    return new Promise(resolve => {
+      const objs = String(id).indexOf('g_') === 0 ? page.commonObjs : page.objs;
+      let done = false;
+      try { objs.get(id, d => { done = true; resolve(d); }); } catch (e) { done = true; resolve(null); }
+      setTimeout(() => { if (!done) resolve(null); }, 5000);
+    });
+  }
+  // pdf.js 的圖片物件 (ImageBitmap 或原始像素) → JPEG data URL; 太小的 (圖示/線條) 略過
+  function pdfImageToDataURL(img) {
+    try {
+      const w = img.width, h = img.height;
+      if (!w || !h || w < 48 || h < 48) return '';
+      let source = img.bitmap || null;
+      if (!source && img.data) {
+        const c0 = document.createElement('canvas'); c0.width = w; c0.height = h;
+        const id = c0.getContext('2d').createImageData(w, h), d = img.data, o = id.data;
+        if (img.kind === 3) o.set(d.subarray(0, w * h * 4));
+        else if (img.kind === 2) { for (let i = 0, j = 0; i < w * h; i++, j += 3) { o[i * 4] = d[j]; o[i * 4 + 1] = d[j + 1]; o[i * 4 + 2] = d[j + 2]; o[i * 4 + 3] = 255; } }
+        else if (img.kind === 1) {
+          const rowBytes = (w + 7) >> 3;
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const v = (d[y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1 ? 255 : 0, k = (y * w + x) * 4;
+            o[k] = o[k + 1] = o[k + 2] = v; o[k + 3] = 255;
+          }
+        } else return '';
+        c0.getContext('2d').putImageData(id, 0, 0);
+        source = c0;
+      }
+      if (!source) return '';
+      const scale = Math.min(1, 1400 / Math.max(w, h));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(source, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.85);
+    } catch (e) { return ''; }
+  }
+  async function extractPdf(file, onProgress) {
+    const lib = await loadPdfjs();
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()),
+                                        cMapUrl: 'vendor/pdfjs/cmaps/', cMapPacked: true }).promise;
+    const pages = [], seen = new Set();
+    let textLen = 0, imgCount = 0, imgChars = 0, truncated = false;
+    for (let n = 1; n <= doc.numPages; n++) {
+      onProgress(n, doc.numPages);
+      const page = await doc.getPage(n);
+      let text = '';
+      if (textLen < MAX_PDF_TEXT) {
+        const tc = await page.getTextContent();
+        tc.items.forEach(it => { if (it.str != null) text += it.str + (it.hasEOL ? '\n' : ''); });
+        text = text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        textLen += text.length;
+      } else truncated = true;
+      const images = [];
+      try {
+        const ops = await page.getOperatorList();
+        for (let i = 0; i < ops.fnArray.length; i++) {
+          const fn = ops.fnArray[i];
+          let img = null;
+          if (fn === lib.OPS.paintImageXObject || fn === lib.OPS.paintImageXObjectRepeat) {
+            const id = ops.argsArray[i][0];
+            if (seen.has(id)) continue;                       // 每頁重複的 logo 只存一次
+            seen.add(id);
+            img = await getPdfObj(page, id);
+          } else if (fn === lib.OPS.paintInlineImageXObject) img = ops.argsArray[i][0];
+          if (!img) continue;
+          if (imgCount >= MAX_PDF_IMAGES || imgChars >= MAX_PDF_IMG_CHARS) { truncated = true; break; }
+          const url = pdfImageToDataURL(img);
+          if (url) { images.push(url); imgCount++; imgChars += url.length; }
+        }
+      } catch (e) { /* 這頁的圖片取不到就略過 */ }
+      pages.push({ page: n, text: text, images: images });
+      page.cleanup();
+    }
+    const numPages = doc.numPages;
+    doc.destroy();
+    return { pages: pages, numPages: numPages, images: imgCount, truncated: truncated };
+  }
+  async function fileApi(query, body) {
+    const resp = await fetch(FILE_API_URL + query, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: body });
+    const text = await resp.text();
+    let j = null; try { j = JSON.parse(text); } catch (e) {}
+    if (j && j.error === 'needLogin') throw new Error('尚未登入或登入逾時，請重新整理頁面');
+    if (!resp.ok || !j || j.ok !== true) {
+      throw new Error((j && j.error) || (resp.status === 413 || resp.status === 404 && body ? '檔案太大或伺服器未開放上傳 (HTTP ' + resp.status + ')' : 'HTTP ' + resp.status));
+    }
+    return j;
+  }
+  function removePdf(url) {                                   // 盡力而為: 刪原檔 + 清空對應的 JSON
+    const m = PDF_URL_RE.exec(url || '');
+    if (!m) return;
+    fileApi('?op=delete&file=' + encodeURIComponent(m[1] + '.pdf'), null).catch(() => {});
+    fetch(storeUrl('pdf_' + m[1]), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pages":[]}' }).catch(() => {});
+  }
+  // 上傳一份 PDF: 1) 瀏覽器擷取每頁文字/圖片 2) 上傳原檔 3) 文字+圖片存成 data_pdf_<id>.json
+  async function processPdf(file, status) {
+    let ext = null, note = '';
+    try {
+      ext = await extractPdf(file, (n, total) => status('擷取 PDF 內容 ' + n + '/' + total + '…'));
+    } catch (e) {
+      note = 'PDF 已上傳，但無法擷取內文（' + e.message + '），搜尋與 AI 讀不到這份 PDF 的內容。';
+    }
+    status('上傳 PDF 中…');
+    const up = await fileApi('', file);
+    const m = PDF_URL_RE.exec(up.url || '');
+    if (!m) throw new Error('伺服器回傳的檔案路徑不正確');
+    if (ext) {
+      status('儲存 PDF 內容 (JSON)…');
+      try {
+        const resp = await fetch(storeUrl('pdf_' + m[1]), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: file.name, url: up.url, numPages: ext.numPages, pages: ext.pages }) });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      } catch (e) {
+        removePdf(up.url);
+        throw new Error('PDF 內容 JSON 存不進去（' + e.message + '）');
+      }
+      if (!ext.pages.some(p => p.text)) note = '這份 PDF 沒有可擷取的文字（可能是掃描檔）：圖片已存，但搜尋與 AI 讀不到內文。';
+    }
+    return {
+      pdf: { name: file.name, url: up.url, size: file.size, pages: ext ? ext.numPages : 0, images: ext ? ext.images : 0,
+             truncated: !!(ext && ext.truncated) },
+      pageTexts: ext ? ext.pages.map(p => p.text) : [],
+      note: note
+    };
   }
 
   /* ================= 事件 ================= */
@@ -944,6 +1281,7 @@
     if (k) { view.facets[k] = e.target.value; render(); }
   });
   $('main').addEventListener('click', e => {
+    const v = e.target.closest('[data-vendor]'); if (v) return openVendor(v.dataset.vendor);
     const c = e.target.closest('[data-code]'); if (c) return openBook(c.dataset.code);
     const g = e.target.closest('[data-goshelf]'); if (g) { setShelf(g.dataset.goshelf); window.scrollTo({ top: 0 }); return; }
     const a = e.target.closest('[data-add]'); if (a) return openForm(SRC[a.dataset.add], -1);
@@ -976,12 +1314,36 @@
     '2) 每個重點後面都要用方括號標註來源索書號，例如 [DC-12]、[TD-1]；可同時標多個。索書號必須照抄館藏的 code。\n' +
     '3) 用繁體中文、先講結論再條列重點；處理步驟請依原順序條列。\n' +
     '4) 若問題與多筆館藏有關，請歸納共同點（例如相同 parts、相同 defect type、相同機台），並列出最相關的幾筆。\n' +
-    '5) 不要輸出 JSON 或程式碼區塊，回覆保持精簡。';
+    '5) 手冊若附 PDF，「PDF 內文節錄」是與問題最相關的幾頁（含 page 頁碼）；引用時請加頁碼，例如 [TM-1] p.3。PDF 裡的圖片你看不到，需要看圖時請提醒使用者翻開該書。\n' +
+    '6) 不要輸出 JSON 或程式碼區塊，回覆保持精簡。';
 
   // 給 AI 的館藏 (去掉 base64 圖片, 只留文字)
-  function bookForAI(b) {
+  // PDF 內文只挑與問題最相關的幾頁送給 AI (附頁碼)
+  function pdfPagesForAI(f, g) {
+    const BUDGET = 9000;
+    const scored = f.pageTexts.map((t, i) => {
+      const lc = t.toLowerCase(); let s = 0;
+      g.forEach(k => { if (lc.indexOf(k) >= 0) s += k.length > 2 ? 2 : 1; });
+      return { page: i + 1, text: t, s: s };
+    }).filter(x => x.text.trim());
+    scored.sort((a, c) => c.s - a.s || a.page - c.page);
+    const out = []; let size = 0;
+    for (const x of scored) {
+      const t = x.text.slice(0, 3000);
+      if (size + t.length > BUDGET && out.length) break;
+      out.push({ page: x.page, text: t }); size += t.length;
+    }
+    return out.sort((a, c) => a.page - c.page);
+  }
+  function bookForAI(b, g) {
     const fields = {};
     b.fields.forEach(f => {
+      if (f.pdf) {
+        fields[f.label] = { file: f.pdf.name, pages: f.pdf.pages, images: f.pdf.images || 0 };
+        const pp = pdfPagesForAI(f, g || []);
+        if (pp.length) fields['PDF 內文節錄'] = pp;
+        return;
+      }
       if (f.text.trim()) fields[f.label] = f.list && f.list.length ? f.list : f.text.trim();
       else if (f.images.length) fields[f.label] = '[' + f.images.length + ' 張圖片]';
     });
@@ -1004,12 +1366,13 @@
     }).sort((a, c) => c[0] - a[0]);
   }
   function collectionForAI(question) {
-    const all = books.map(bookForAI);
+    const g = Array.from(grams(question));
+    const all = books.map(b => bookForAI(b, g));
     const LIMIT = 90000;                               // 館藏文字量不大時整館送出, 太大才先挑最相關的
     if (JSON.stringify(all).length <= LIMIT) return { list: all, partial: false };
     const picked = []; let size = 0;
     for (const pair of rank(question)) {
-      const item = bookForAI(pair[1]), len = JSON.stringify(item).length;
+      const item = bookForAI(pair[1], g), len = JSON.stringify(item).length;
       if (size + len > LIMIT) break;
       picked.push(item); size += len;
     }

@@ -3,8 +3,8 @@
   web.config.sample — 樣本檔, 不會被 IIS 載入。
   部署時:
     1) 如果該資料夾還沒有 web.config: rename 此檔為 web.config, 把 AiApiKey 填真值
-    2) 如果該資料夾已有 web.config: 把下方 <appSettings> 的 4 個 key 跟
-       <system.web><httpRuntime> 區段 merge 進去
+    2) 如果該資料夾已有 web.config: 把下方 <appSettings> 的 4 個 key、
+       <system.web><httpRuntime> 與 <system.webServer> 區段 merge 進去
   AiApiKey 切勿 commit 進 git (web.config 已列入 .gitignore)。
 
   登入驗證: ai_proxy.aspx 會用 Request.IsAuthenticated 檢查登入, 沒登入回
@@ -27,6 +27,22 @@
 
   <system.web>
     <!-- AI 回應有時 30-60 秒, 預設 110 秒勉強夠, 拉到 120 比較安全 -->
-    <httpRuntime executionTimeout="120" />
+    <!-- maxRequestLength (KB): Tool Manual 上傳 PDF 用, ASP.NET 預設只有 4MB; 這裡開到 50MB -->
+    <httpRuntime executionTimeout="120" maxRequestLength="51200" />
   </system.web>
+
+  <system.webServer>
+    <security>
+      <requestFiltering>
+        <!-- IIS 層的上傳上限 (bytes), 預設 30MB; 需 >= 上面的 maxRequestLength -->
+        <requestLimits maxAllowedContentLength="52428800" />
+      </requestFiltering>
+    </security>
+    <staticContent>
+      <!-- pdf.js 擷取中日韓字型 PDF 文字時會讀 vendor/pdfjs/cmaps/*.bcmap;
+           IIS 預設不認得這個副檔名會回 404 -->
+      <remove fileExtension=".bcmap" />
+      <mimeMap fileExtension=".bcmap" mimeType="application/octet-stream" />
+    </staticContent>
+  </system.webServer>
 </configuration>
