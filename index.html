@@ -431,18 +431,21 @@
     handle: { name: 'Tool Down Handle',         zh: '機台異常處理',  color: '#cf5a41' },
     defect: { name: 'Defect Case Lesson Learn', zh: '缺陷案例經驗',  color: '#4a78c9' },
     manual: { name: 'Tool Manual',              zh: '機台手冊',      color: '#56a46c' },
+    yield:  { name: 'Line Yield',               zh: 'Line Yield 案例', color: '#d98a2b' },
     emst:   { name: 'EMST',                     zh: 'EMST 資料',     color: '#8a5fc4' }
   };
   const SPINE_COLORS = {
     handle: ['#cf5a41', '#b8433a', '#e0803a', '#a8324a'],
     defect: ['#4a78c9', '#3a5ea8', '#6b62c4', '#2f8aa8'],
     manual: ['#56a46c', '#3f8a5a', '#8aa83a', '#2f9a8a'],
+    yield:  ['#d98a2b', '#c0701f', '#e0a43a', '#b8862a'],
     emst:   ['#8a5fc4', '#6f48a8', '#a85fb4', '#5f4fc4']
   };
 
   // 缺陷案例欄位 (與 defect-notice repo 的 defect_lessons.json 相同)
   const CASE_FIELDS = [
     { k: 'date',         label: '時間',                 hint: '例：2026/4/30' },
+    { k: 'site',         label: 'Site',                 hint: '例：12A', facet: true },
     { k: 'category',     label: '異常類別',             hint: '例：異常通報 / iEAR / ABS', facet: true },
     { k: 'equipment',    label: '異常機台',             req: true },
     { k: 'entityRecipe', label: 'Entity / Recipe' },
@@ -460,6 +463,31 @@
     { k: 'link',         label: 'Link',                 type: 'link', wide: true },
     { k: 'waferMap',     label: 'Wafer map',            type: 'img' },
     { k: 'image',        label: 'Image',                type: 'img' }
+  ];
+  // Line Yield 案例欄位 (與 Line Yield 系統的 Line_Yield.json 相同)
+  const YIELD_FIELDS = [
+    { k: 'createDate',     label: 'Create_date',  hint: '例：2026-03-23' },
+    { k: 'eqpId',          label: 'EqpID',        req: true },
+    { k: 'eqpType',        label: 'Eqptype',      facet: true },
+    { k: 'entity',         label: 'Entity' },
+    { k: 'reasonCategory', label: '原因分類',     facet: true },
+    { k: 'generation',     label: 'Generation',   facet: true },
+    { k: 'reason',         label: '原因',         type: 'area', wide: true, req: true },
+    { k: 'rootCause',      label: 'Root cause',   type: 'area', wide: true },
+    { k: 'finalAction',    label: 'Final_Action', type: 'area', wide: true },
+    { k: 'parts',          label: 'Parts' },
+    { k: 'lotId',          label: 'LotID' },
+    { k: 'qty',            label: 'Qty' },
+    { k: 'productType',    label: '產品別' },
+    { k: 'phenomenon1',    label: '現象1階' },
+    { k: 'ze50',           label: 'ZE5.0' },
+    { k: 'ze1',            label: 'ZE 1階' },
+    { k: 'onAccount',      label: '掛帳' },
+    { k: 'bulk',           label: '大宗' },
+    { k: 'owner',          label: 'Owner' },
+    { k: 'meetingUpdate',  label: 'Meeting update' },
+    { k: 'reviewAR',       label: 'Review AR',    wide: true },
+    { k: 'link',           label: 'Link',         type: 'link', wide: true }
   ];
   const MANUAL_FIELDS = [
     { k: 'title',    label: '手冊名稱',   req: true, wide: true },
@@ -488,8 +516,10 @@
   const SOURCES = [
     { key: 'tooldown', shelf: 'handle', prefix: 'TD', label: 'Tool Down Handle',      type: 'table',   file: 'data.json' },
     { key: 'rules',    shelf: 'handle', prefix: 'RU', label: 'T_EQ1 內規',            type: 'table',   file: 'data_rules.json' },
-    { key: 'defect',   shelf: 'defect', prefix: 'DC', label: 'Defect Case',           type: 'records', file: 'data_defect.json',
+    { key: 'defect',   shelf: 'defect', prefix: 'DC', label: 'Defect Case',           type: 'records', file: 'Lesson_Learn.json',
       listKey: 'cases',   fields: CASE_FIELDS,   noun: 'Defect Case' },
+    { key: 'lineyield', shelf: 'yield', prefix: 'LY', label: 'Line Yield',            type: 'records', file: 'Line_Yield.json',
+      listKey: 'cases',   fields: YIELD_FIELDS,  noun: ' Line Yield 案例' },
     { key: 'particle', shelf: 'defect', prefix: 'PL', label: 'Particle Lesson Learn', type: 'table',   file: 'data_particle.json' },
     { key: 'manual',   shelf: 'manual', prefix: 'TM', label: 'Tool Manual',           type: 'records', file: 'data_manual.json',
       listKey: 'manuals', fields: MANUAL_FIELDS, noun: '手冊' },
@@ -498,7 +528,7 @@
   ];
   const NO_VENDOR = '未指定 Vendor';
   const SRC = {}; SOURCES.forEach(s => { SRC[s.key] = s; });
-  const CODE_RE = /\[\s*((?:TD|RU|DC|PL|TM|EM)-\d+)\s*\]/g;
+  const CODE_RE = /\[\s*((?:TD|RU|DC|PL|LY|TM|EM)-\d+)\s*\]/g;
 
   /* ================= 狀態 ================= */
   const store = {};          // key -> 原始 JSON 資料
@@ -631,6 +661,11 @@
     if (v && typeof v === 'object' && !Array.isArray(v)) return v.images || (v.img ? [v.img] : []);
     return [];
   }
+  // 圖片欄位可能是單一 data URL 字串或陣列 (Line Yield 系統存的是陣列)
+  function imgList(v) {
+    if (Array.isArray(v)) return v.filter(x => typeof x === 'string' && x);
+    return typeof v === 'string' && v ? [v] : [];
+  }
   function oneLine(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
 
   function buildBooks() {
@@ -670,14 +705,14 @@
         const list = Array.isArray(data[src.listKey]) ? data[src.listKey] : [];
         list.forEach((rec, idx) => {
           const fields = src.fields.map(f => {
-            const raw = (rec[f.k] == null || f.type === 'pdf') ? '' : String(rec[f.k]);
+            const raw = (rec[f.k] == null || f.type === 'pdf' || f.type === 'img') ? '' : String(rec[f.k]);
             if (f.type === 'pdf') {
               const pdf = rec.pdf && PDF_URL_RE.test(rec.pdf.url || '') ? rec.pdf : null;
               const pageTexts = pdf && Array.isArray(rec.pdfPages) ? rec.pdfPages.map(x => String(x || '')) : [];
               return { label: f.label, text: pdf ? (pdf.name || '') + '\n' + pageTexts.join('\n') : '', images: [], wide: true, key: f.k,
                        pdf: pdf, pageTexts: pageTexts };
             }
-            if (f.type === 'img') return { label: f.label, text: '', images: raw ? [raw] : [], wide: false, key: f.k };
+            if (f.type === 'img') { const il = imgList(rec[f.k]); return { label: f.label, text: '', images: il, wide: il.length > 1, key: f.k }; }
             const lines = f.list ? raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : null;
             return { label: f.label, text: raw, list: lines && lines.length > 1 ? lines : null, images: [],
                      wide: !!f.wide, link: f.type === 'link', key: f.k };
@@ -686,6 +721,10 @@
           if (src.key === 'defect') {
             title = [oneLine(rec.equipment), oneLine(rec.parts)].filter(Boolean).join(' ／ ') || '(未命名案例)';
             sub = [oneLine(rec.date), oneLine(rec.category), oneLine(rec.defectType)].filter(Boolean).join(' · ');
+          } else if (src.key === 'lineyield') {
+            const why = oneLine(rec.reason);
+            title = [oneLine(rec.eqpId), why.length > 46 ? why.slice(0, 46) + '…' : why].filter(Boolean).join(' ／ ') || '(未命名案例)';
+            sub = [oneLine(rec.createDate), oneLine(rec.reasonCategory), oneLine(rec.generation)].filter(Boolean).join(' · ');
           } else {
             title = oneLine(rec.title) || '(未命名)';
             sub = [oneLine(rec.tool), oneLine(rec.category), oneLine(rec.updated)].filter(Boolean).join(' · ');
@@ -884,7 +923,7 @@
     if (f.key === 'pdf') return '';
     let inner = '';
     if (f.list && f.list.length) inner += '<ol>' + f.list.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>';
-    else if (f.link && /^(https?:)?\/\//i.test(f.text.trim())) inner += '<a href="' + esc(f.text.trim()) + '" target="_blank" rel="noopener noreferrer">' + esc(f.text.trim()) + '</a>';
+    else if (f.link && /^((https?:)?\/\/|notes:\/\/)/i.test(f.text.trim())) inner += '<a href="' + esc(f.text.trim()) + '" target="_blank" rel="noopener noreferrer">' + esc(f.text.trim()) + '</a>';
     else if (f.text.trim()) inner += '<div class="val">' + esc(f.text) + '</div>';
     f.images.forEach(src => { if (/^data:image\/|^https?:\/\//i.test(src)) inner += '<img src="' + esc(src) + '" alt="' + esc(f.label) + '">'; });
     if (!inner) return '';
@@ -1012,7 +1051,7 @@
     if (!editMode) { toast('請先按「✎ 編輯」進入編輯模式', true); return; }
     const rec = idx >= 0 ? ensureList(src)[idx] : (prefill || {});
     formCtx = { src: src, idx: idx, imgs: {}, pdf: rec.pdf || null, pdfFile: null };
-    src.fields.forEach(f => { if (f.type === 'img') formCtx.imgs[f.k] = rec[f.k] || ''; });
+    src.fields.forEach(f => { if (f.type === 'img') formCtx.imgs[f.k] = imgList(rec[f.k]); });
     const box = $('formBox');
     box.style.setProperty('--cover', SHELVES[src.shelf].color);
     box.innerHTML =
@@ -1032,7 +1071,7 @@
         if (f.type === 'img') {
           return '<div class="f">' + lab + '<div class="imgbox" data-img="' + f.k + '" tabindex="0"></div>' +
             '<input type="file" accept="image/*" id="' + id + '" data-imgfile="' + f.k + '">' +
-            '<span class="hint">選擇檔案，或點一下虛線框後 Ctrl+V 貼上截圖</span></div>';
+            '<span class="hint">可放多張：選擇檔案，或點一下虛線框後 Ctrl+V 貼上截圖</span></div>';
         }
         if (f.type === 'area') return '<div class="f' + (f.wide ? ' wide' : '') + '">' + lab + '<textarea id="' + id + '" name="' + f.k + '">' + esc(v) + '</textarea>' + hint + '</div>';
         return '<div class="f' + (f.wide ? ' wide' : '') + '">' + lab + '<input type="text" id="' + id + '" name="' + f.k + '" value="' + esc(v) + '">' + hint + '</div>';
@@ -1046,9 +1085,10 @@
   }
   function renderFormImgs() {
     $('formBox').querySelectorAll('[data-img]').forEach(el => {
-      const k = el.dataset.img, v = formCtx.imgs[k];
-      el.innerHTML = v ? '<img src="' + esc(v) + '" alt=""><button class="btn small red" type="button" data-rmimg="' + k + '">移除圖片</button>'
-                       : '<span class="hint">（尚無圖片）</span>';
+      const k = el.dataset.img, list = formCtx.imgs[k] || [];
+      el.innerHTML = list.length
+        ? list.map((v, i) => '<img src="' + esc(v) + '" alt=""><button class="btn small red" type="button" data-rmimg="' + k + '" data-i="' + i + '">移除這張</button>').join('')
+        : '<span class="hint">（尚無圖片）</span>';
     });
   }
   function renderFormPdf() {
@@ -1084,7 +1124,7 @@
     });
   }
   async function setFormImg(k, file) {
-    try { formCtx.imgs[k] = await fileToDataURL(file); renderFormImgs(); }
+    try { const u = await fileToDataURL(file); if (formCtx) { formCtx.imgs[k].push(u); renderFormImgs(); } }
     catch (e) { toast(e.message, true); }
   }
   $('formOv').addEventListener('change', e => {
@@ -1113,7 +1153,7 @@
       renderFormPdf(); return;
     }
     const rm = e.target.closest('[data-rmimg]');
-    if (rm) { formCtx.imgs[rm.dataset.rmimg] = ''; renderFormImgs(); return; }
+    if (rm) { formCtx.imgs[rm.dataset.rmimg].splice(+rm.dataset.i, 1); renderFormImgs(); return; }
     if (e.target.closest('[data-act=cancel]')) closeForm();
   });
   $('formOv').addEventListener('submit', async e => {
@@ -1123,7 +1163,7 @@
     const rec = idx >= 0 ? Object.assign({}, list[idx]) : {};
     const origId = idx >= 0 ? list[idx].id : null;
     for (const f of src.fields) {
-      if (f.type === 'img') { rec[f.k] = formCtx.imgs[f.k] || ''; continue; }
+      if (f.type === 'img') { rec[f.k] = formCtx.imgs[f.k].slice(); continue; }
       if (f.type === 'pdf') continue;
       const el = $('f_' + f.k);
       const v = el.value.trim();
@@ -1383,7 +1423,7 @@
   let aiHistory = [];
   const SYSTEM_PROMPT =
     '你是「Tool Down 圖書館」的 AI 館員，服務對象是半導體廠的設備/製程工程師。\n' +
-    '圖書館有四個書區：Tool Down Handle（機台異常處理流程與內規）、Defect Case Lesson Learn（缺陷案例與 Particle 經驗）、Tool Manual（機台手冊）、EMST（EMST 相關資料）。\n' +
+    '圖書館有五個書區：Tool Down Handle（機台異常處理流程與內規）、Defect Case Lesson Learn（缺陷案例與 Particle 經驗）、Line Yield（造成報廢/掛帳的 line yield 案例）、Tool Manual（機台手冊）、EMST（EMST 相關資料）。\n' +
     '每次使用者訊息會附上【館藏】(JSON 陣列，每筆含 code 索書號、shelf 書區、source 來源、title 與 fields 內容)。\n' +
     '規則：\n' +
     '1) 只能根據【館藏】內容回答，不可自行編造機台步驟、參數或案例；館藏沒有的就明說「館藏目前沒有這項資料」，並建議可以改查的關鍵字或可以補充的資料。\n' +
@@ -1547,7 +1587,7 @@
   }
   function withImage(it, p, keep) {
     const rec = Object.assign({}, it.rec);
-    if (keep && p.images.length && it.src.type === 'records' && it.src.fields.some(f => f.k === 'image')) rec.image = p.images[0];
+    if (keep && p.images.length && it.src.type === 'records' && it.src.fields.some(f => f.k === 'image')) rec.image = p.images.slice();
     return rec;
   }
   async function commitProposal(div) {
