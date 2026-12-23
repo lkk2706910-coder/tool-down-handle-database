@@ -333,6 +333,21 @@
     flex: 1; border: 0; border-radius: 0; resize: none; margin: 4px;
     background: var(--paper); color: var(--ink); padding: 7px 9px; min-height: 40px; max-height: 120px;
   }
+  .ai-thumbs { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 14px; }
+  .ai-thumbs:not(:empty) { padding-top: 8px; }
+  .ai-thumbs .th { position: relative; }
+  .ai-thumbs img { width: 64px; height: 64px; object-fit: cover; display: block; border: 2px solid var(--paper); }
+  .ai-thumbs button { position: absolute; top: -8px; right: -8px; border: 0; background: var(--red); color: #fff; width: 22px; height: 22px; cursor: pointer; font-weight: 700; padding: 0; }
+  .bubble .uimgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .bubble .uimgs img { max-width: 120px; max-height: 90px; border: 2px solid #fff; cursor: zoom-in; }
+  .proposal { margin-top: 8px; border-top: 2px dashed var(--paper-d); padding-top: 6px; white-space: normal; }
+  .proposal .item { border: 2px solid var(--ink); background: #fffaf0; padding: 6px 8px; margin: 6px 0; font-size: 13px; }
+  .proposal .item .tg { font-weight: 700; background: var(--ink); color: var(--gold); padding: 0 6px; display: inline-block; margin-bottom: 4px; }
+  .proposal .item .kv { margin: 1px 0; word-break: break-word; }
+  .proposal .item .kv b { color: var(--ink-soft); }
+  .proposal .warn { color: var(--red); font-weight: 700; }
+  .proposal label { display: block; font-size: 12px; margin: 4px 0; }
+  .proposal .done { font-weight: 700; color: #2f7a48; }
   footer.note { color: #8f83a3; font-size: 12px; text-align: center; margin-top: 34px; }
   footer.note a { color: var(--paper-d); }
 </style>
@@ -393,8 +408,11 @@
   </div>
   <div id="aiLog" aria-live="polite"></div>
   <div class="chips" id="aiChips"></div>
+  <div class="ai-thumbs" id="aiThumbs"></div>
   <div class="ai-input">
-    <textarea id="aiInput" class="px" rows="1" placeholder="輸入問題，Enter 送出"></textarea>
+    <button class="btn small paper" id="aiAttach" type="button" title="附上截圖，請館員加入館藏" aria-label="附加圖片">📎</button>
+    <input type="file" id="aiFile" accept="image/*" multiple hidden>
+    <textarea id="aiInput" class="px" rows="1" placeholder="輸入問題；或貼上截圖請館員加入館藏"></textarea>
     <button class="btn green" id="aiSend" type="button">送出</button>
   </div>
 </section>
@@ -977,8 +995,8 @@
     if (!Array.isArray(store[src.key][src.listKey])) store[src.key][src.listKey] = [];
     return store[src.key][src.listKey];
   }
-  function openForm(src, idx) {
-    const rec = idx >= 0 ? ensureList(src)[idx] : {};
+  function openForm(src, idx, prefill) {
+    const rec = idx >= 0 ? ensureList(src)[idx] : (prefill || {});
     formCtx = { src: src, idx: idx, imgs: {}, pdf: rec.pdf || null, pdfFile: null };
     src.fields.forEach(f => { if (f.type === 'img') formCtx.imgs[f.k] = rec[f.k] || ''; });
     const box = $('formBox');
@@ -1322,7 +1340,12 @@
     '3) 用繁體中文、先講結論再條列重點；處理步驟請依原順序條列。\n' +
     '4) 若問題與多筆館藏有關，請歸納共同點（例如相同 parts、相同 defect type、相同機台），並列出最相關的幾筆。\n' +
     '5) 館藏若附 PDF，「PDF 內文節錄」是與問題最相關的幾頁（含 page 頁碼）；引用時請加頁碼，例如 [TM-1] p.3。PDF 裡的圖片你看不到，需要看圖時請提醒使用者翻開該書。\n' +
-    '6) 不要輸出 JSON 或程式碼區塊，回覆保持精簡。';
+    '6) 一般回答不要輸出 JSON 或程式碼區塊，回覆保持精簡。\n' +
+    '7) 【加入館藏】當使用者要求新增/加入館藏（通常會附上截圖）時：判讀圖片或文字內容，先用一兩句話說明你整理出什麼、要放到哪個書區，' +
+    '再附上一段 ```json 區塊，格式：{"add":[{"target":"<目標代號>","fields":{"<欄位 key>":"值"}}]}。' +
+    '一張圖有多筆資料就輸出多個物件。target 與欄位 key 必須照抄訊息中【可加入的目標】的定義；多步驟內容用字串陣列；' +
+    '只填圖片或使用者明確提供的內容，看不清楚或沒有的欄位填空字串，絕對不要臆測或補寫。使用者沒指定書區時，依內容選最合適的目標。' +
+    '你不會直接寫入，使用者確認後才會加入。若使用者只是針對圖片發問，就正常回答、不要附 json。';
 
   // 給 AI 的館藏 (去掉 base64 圖片, 只留文字)
   // PDF 內文只挑與問題最相關的幾頁送給 AI (附頁碼)
@@ -1385,20 +1408,149 @@
     }
     return { list: picked, partial: true };
   }
-  function buildMessages(question) {
+  // 告訴 AI 可以把資料加到哪裡、每個目標有哪些欄位
+  function addTargetsForAI() {
+    return SOURCES.map(src => {
+      if (src.type === 'records') {
+        return '- "' + src.key + '"（' + SHELVES[src.shelf].name + ' › ' + src.label + '）欄位 key：' +
+          src.fields.filter(f => f.type !== 'img' && f.type !== 'pdf').map(f => f.k + '=' + f.label + (f.req ? '(必填)' : '')).join('、');
+      }
+      const headers = (store[src.key] && Array.isArray(store[src.key].headers)) ? store[src.key].headers : [];
+      return headers.length ? '- "' + src.key + '"（' + SHELVES[src.shelf].name + ' › ' + src.label + '）欄位 key 照抄欄位名：' + headers.join('、') : '';
+    }).filter(Boolean).join('\n');
+  }
+  function buildMessages(question, images) {
     const messages = [{ role: 'system', content: SYSTEM_PROMPT }];
     aiHistory.slice(-6).forEach(h => messages.push({ role: h.role, content: h.text }));
     const col = collectionForAI(question);
-    messages.push({ role: 'user', content:
+    const text =
       '【館藏】(共 ' + books.length + ' 冊' + (col.partial ? '，以下為與問題最相關的 ' + col.list.length + ' 冊' : '') + ')\n' +
-      JSON.stringify(col.list) + '\n\n【使用者問題】\n' + question });
+      JSON.stringify(col.list) + '\n\n【可加入的目標】\n' + addTargetsForAI() +
+      '\n\n【使用者問題】\n' + (question || '(沒有文字)') +
+      (images.length ? '\n\n【附件】使用者附上 ' + images.length + ' 張圖片。若是要加入館藏，請直接判讀圖片內容整理成 add 動作，不要要求使用者用文字重打。' : '');
+    if (!images.length) messages.push({ role: 'user', content: text });
+    else messages.push({ role: 'user', content: [{ type: 'text', text: text }].concat(
+      images.map(src => ({ type: 'image_url', image_url: { url: src } }))) });
     return messages;
   }
 
-  function addBubble(role, text) {
+  /* ---- AI 提議加入館藏: 解析 → 預覽 → 使用者確認後才寫入 ---- */
+  function extractAdds(content) {
+    let items = null, clean = content;
+    const m = /```(?:json)?\s*([\s\S]*?)```/i.exec(content);
+    const tryParse = t => { try { const j = JSON.parse(t); return j && Array.isArray(j.add) ? j.add : null; } catch (e) { return null; } };
+    if (m) { items = tryParse(m[1]); if (items) clean = content.replace(m[0], '').trim(); }
+    if (!items) {
+      const i = content.indexOf('{"add"');
+      if (i >= 0) { items = tryParse(content.slice(i)); if (items) clean = content.slice(0, i).trim(); }
+    }
+    return { items: items || [], clean: clean };
+  }
+  function toText(v) { return Array.isArray(v) ? v.map(toText).join('\n') : (v == null ? '' : String(v)).trim(); }
+  // 只留下該目標認得的欄位; 回傳 { src, rec, shown:[[label, text]], missing:[必填沒填的 label] } 或 null
+  function normalizeAdd(item) {
+    const src = item && SRC[item.target];
+    const fields = item && item.fields;
+    if (!src || !fields || typeof fields !== 'object') return null;
+    const rec = {}, shown = [], missing = [];
+    if (src.type === 'records') {
+      src.fields.forEach(f => {
+        if (f.type === 'img' || f.type === 'pdf') return;
+        const v = toText(fields[f.k] != null ? fields[f.k] : fields[f.label]);
+        rec[f.k] = v;
+        if (v) shown.push([f.label, v]); else if (f.req) missing.push(f.label);
+      });
+    } else {
+      const headers = (store[src.key] && store[src.key].headers) || [];
+      const lookup = {}; Object.keys(fields).forEach(k => { lookup[k.trim().toLowerCase()] = fields[k]; });
+      headers.forEach(h => {
+        const v = lookup[h.trim().toLowerCase()];
+        const arr = Array.isArray(v) ? v.map(toText).filter(Boolean) : null;
+        rec[h] = arr && arr.length > 1 ? arr : toText(v);
+        if (toText(v)) shown.push([h, toText(v)]);
+      });
+    }
+    return shown.length ? { src: src, rec: rec, shown: shown, missing: missing } : null;
+  }
+  const proposals = {};       // id -> { items, images }
+  let proposalSeq = 0;
+  function appendProposal(el, rawItems, images) {
+    const items = rawItems.map(normalizeAdd).filter(Boolean);
+    if (!items.length) return;
+    const id = 'p' + (++proposalSeq);
+    proposals[id] = { items: items, images: images };
+    const canImg = images.length && items.some(it => it.src.type === 'records' && it.src.fields.some(f => f.k === 'image'));
+    const single = items.length === 1 && items[0].src.type === 'records';
+    const div = document.createElement('div');
+    div.className = 'proposal'; div.dataset.pid = id;
+    div.innerHTML = '<div class="h"><b>📥 館員整理出 ' + items.length + ' 筆，確認後才會加入館藏：</b></div>' +
+      items.map(it => '<div class="item"><span class="tg">→ ' + esc(SHELVES[it.src.shelf].name + ' › ' + it.src.label) + '</span>' +
+        it.shown.map(kv => '<div class="kv"><b>' + esc(kv[0]) + '：</b>' + esc(kv[1].length > 160 ? kv[1].slice(0, 160) + '…' : kv[1]) + '</div>').join('') +
+        (it.missing.length ? '<div class="warn">⚠ 必填欄位沒有內容：' + esc(it.missing.join('、')) + '</div>' : '') + '</div>').join('') +
+      (canImg ? '<label><input type="checkbox" data-keepimg checked> 把截圖一併存成這筆資料的圖片</label>' : '') +
+      '<div><button class="btn small green" data-padd>✔ 加入館藏</button>' +
+      (single ? '<button class="btn small" data-pedit>✎ 先修改再加入</button>' : '') +
+      '<button class="btn small paper" data-pcancel>取消</button></div>';
+    el.appendChild(div);
+  }
+  function withImage(it, p, keep) {
+    const rec = Object.assign({}, it.rec);
+    if (keep && p.images.length && it.src.type === 'records' && it.src.fields.some(f => f.k === 'image')) rec.image = p.images[0];
+    return rec;
+  }
+  async function commitProposal(div) {
+    const p = proposals[div.dataset.pid];
+    if (!p) return;
+    const keepBox = div.querySelector('[data-keepimg]'), keep = !!(keepBox && keepBox.checked);
+    div.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const backups = {}, touched = [];
+    const added = [];                                       // [src, rec]
+    p.items.forEach(it => {
+      const src = it.src;
+      if (!(src.key in backups)) {
+        backups[src.key] = JSON.stringify(store[src.key] == null ? null : store[src.key]);
+        touched.push(src);
+      }
+      if (src.type === 'records') {
+        const rec = withImage(it, p, keep);
+        rec.id = src.key + '-' + new Date().toISOString().slice(0, 10) + '-' + Math.random().toString(36).slice(2, 7);
+        ensureList(src).unshift(rec); added.push([src, rec]);
+      } else {
+        store[src.key].rows = store[src.key].rows || [];
+        store[src.key].rows.push(it.rec); added.push([src, it.rec]);
+      }
+    });
+    try {
+      for (const src of touched) await saveSource(src);
+    } catch (err) {
+      touched.forEach(src => { store[src.key] = JSON.parse(backups[src.key]); });
+      // 已存成功的來源再存回原狀 (盡力而為)
+      touched.forEach(src => { if (store[src.key]) saveSource(src).catch(() => {}); });
+      rebuild();
+      div.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      toast('加入失敗：' + err.message + '（需部署在有 data_store.aspx 的 IIS 站台才能寫入）', true);
+      return;
+    }
+    rebuild();
+    delete proposals[div.dataset.pid];
+    const codes = added.map(a => {
+      const src = a[0];
+      const list = src.type === 'records' ? store[src.key][src.listKey] : store[src.key].rows;
+      return src.prefix + '-' + (list.indexOf(a[1]) + 1);
+    }).filter(c => byCode[c]);
+    div.innerHTML = '<div class="done">✔ 已加入館藏：</div>' +
+      codes.map(c => '<button class="ref" data-code="' + c + '">' + c + '</button> ' + esc(byCode[c].title.slice(0, 40))).join('<br>');
+  }
+
+  function addBubble(role, text, images) {
     const d = document.createElement('div');
     d.className = 'bubble px ' + role;
     d.textContent = text;
+    if (images && images.length) {
+      const w = document.createElement('div'); w.className = 'uimgs';
+      images.forEach(src => { const im = document.createElement('img'); im.src = src; im.alt = '附加的圖片'; w.appendChild(im); });
+      d.appendChild(w);
+    }
     aiLog.appendChild(d); aiLog.scrollTop = aiLog.scrollHeight;
     return d;
   }
@@ -1426,20 +1578,54 @@
     }
     el.innerHTML = html;
   }
-  aiLog.addEventListener('click', e => { const c = e.target.closest('[data-code]'); if (c) openBook(c.dataset.code); });
+  aiLog.addEventListener('click', e => {
+    const c = e.target.closest('[data-code]'); if (c) return openBook(c.dataset.code);
+    if (e.target.tagName === 'IMG') return showLightbox(e.target.src);
+    const div = e.target.closest('.proposal'); if (!div) return;
+    if (e.target.closest('[data-padd]')) commitProposal(div);
+    else if (e.target.closest('[data-pcancel]')) { delete proposals[div.dataset.pid]; div.innerHTML = '<div class="h">（已取消，沒有加入）</div>'; }
+    else if (e.target.closest('[data-pedit]')) {
+      const p = proposals[div.dataset.pid]; if (!p) return;
+      const keepBox = div.querySelector('[data-keepimg]');
+      openForm(p.items[0].src, -1, withImage(p.items[0], p, !!(keepBox && keepBox.checked)));
+      delete proposals[div.dataset.pid]; div.innerHTML = '<div class="h">（已帶入表單，請在表單按「儲存上架」）</div>';
+    }
+  });
+
+  // 附加圖片 (📎 / 貼上截圖)
+  let aiImages = [];
+  function renderAiThumbs() {
+    $('aiThumbs').innerHTML = aiImages.map((src, i) =>
+      '<span class="th"><img src="' + esc(src) + '" alt="待送出的圖片"><button type="button" data-rm="' + i + '" aria-label="移除圖片">✕</button></span>').join('');
+  }
+  async function addAiImage(file) {
+    if (aiImages.length >= 4) { toast('一次最多附 4 張圖片', true); return; }
+    try { aiImages.push(await fileToDataURL(file)); renderAiThumbs(); } catch (e) { toast(e.message, true); }
+  }
+  $('aiAttach').addEventListener('click', () => $('aiFile').click());
+  $('aiFile').addEventListener('change', async e => { for (const f of Array.from(e.target.files || [])) await addAiImage(f); e.target.value = ''; });
+  $('aiThumbs').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { aiImages.splice(+b.dataset.rm, 1); renderAiThumbs(); } });
+  $('aiInput').addEventListener('paste', e => {
+    for (const it of (e.clipboardData && e.clipboardData.items) || []) {
+      if (it.type && it.type.indexOf('image') === 0) { e.preventDefault(); addAiImage(it.getAsFile()); }
+    }
+  });
 
   async function ask(question) {
     question = (question || '').trim();
-    if (!question || aiSend.disabled) return;
-    addBubble('user', question);
+    const imgs = aiImages.slice();
+    if ((!question && !imgs.length) || aiSend.disabled) return;
+    if (!question) question = '請把這' + (imgs.length > 1 ? '些' : '張') + '圖片的內容整理後加入館藏。';
+    addBubble('user', question, imgs);
+    aiImages = []; renderAiThumbs();
     aiInput.value = ''; aiInput.style.height = 'auto';
     aiSend.disabled = true;
-    const thinking = addBubble('assistant', '館員翻書中…');
+    const thinking = addBubble('assistant', imgs.length ? '館員看圖中…' : '館員翻書中…');
     try {
       const resp = await fetch(AI_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: buildMessages(question) })
+        body: JSON.stringify({ messages: buildMessages(question, imgs) })
       });
       const raw = await resp.text();
       let data = null; try { data = JSON.parse(raw); } catch (e) {}
@@ -1455,8 +1641,11 @@
       }
       const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
       if (!content) { localFallback(thinking, question, '⚠️ AI 沒有回覆內容。'); return; }
-      renderAnswer(thinking, content);
-      aiHistory.push({ role: 'user', text: question }, { role: 'assistant', text: content });
+      const parsed = extractAdds(content);
+      renderAnswer(thinking, parsed.clean || '我整理好了，請確認下面的內容。');
+      appendProposal(thinking, parsed.items, imgs);
+      aiHistory.push({ role: 'user', text: question + (imgs.length ? '（附 ' + imgs.length + ' 張圖片）' : '') },
+                     { role: 'assistant', text: parsed.clean || '(已提出加入館藏的內容)' });
     } catch (err) {
       localFallback(thinking, question, '⚠️ 連不到 AI 服務 (ai_proxy.aspx)：' + err.message);
     } finally {
@@ -1471,7 +1660,7 @@
   $('aiChips').addEventListener('click', e => { if (e.target.classList.contains('chip')) ask(e.target.textContent); });
   function greet() {
     aiLog.innerHTML = '';
-    addBubble('assistant', '你好，我是館員貓頭鷹 🦉\n告訴我你遇到的狀況（機台、異常現象、defect 特徵…），我會從館藏找答案，並附上索書號讓你翻原文。');
+    addBubble('assistant', '你好，我是館員貓頭鷹 🦉\n告訴我你遇到的狀況（機台、異常現象、defect 特徵…），我會從館藏找答案，並附上索書號讓你翻原文。\n也可以按 📎 或直接貼上截圖，我會幫你整理成一筆資料，確認後加入館藏。');
   }
   function openAI(question) {
     $('aiPanel').classList.add('show'); $('aiFab').style.display = 'none';
