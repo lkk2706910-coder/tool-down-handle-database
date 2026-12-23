@@ -198,6 +198,11 @@
     color: #6b7280;
     margin: 8px 0 0;
   }
+  /* 唯讀模式 (預設): 要按「編輯」才能改, 按「儲存」才會寫入 */
+  body.readonly .edit-only, body.readonly .row-del, body.readonly .remove-col, body.readonly #lbDelete { display: none !important; }
+  body:not(.readonly) #editBtn { display: none; }
+  body.readonly td[contenteditable]:focus { outline: none; box-shadow: none; }
+  body:not(.readonly) table { outline: 3px solid #f59e0b; }
   .save-status {
     font-size: 12px;
     color: #6b7280;
@@ -339,7 +344,7 @@
   #aiHintBar { font-size: 11px; color: #94a3b8; margin-top: 4px; }
 </style>
 </head>
-<body>
+<body class="readonly">
   <a href="index.html" style="display:inline-block;margin-bottom:10px;font-size:13px;color:#1a5fb4;text-decoration:none;font-weight:600">← 回 Tool Down 圖書館</a>
   <div class="tabs" id="tabs">
     <button class="tab active" data-key="tooldown">Tool Down Handle Database</button>
@@ -350,9 +355,11 @@
   <h1 id="pageTitle">Tool Down Handle Database</h1>
 
   <div class="toolbar">
-    <button id="addColBtn">＋ 新增欄位 (Add Column)</button>
-    <button id="addRowBtn" class="secondary">＋ 新增列 (Add Row)</button>
-    <button id="saveBtn" class="secondary">💾 儲存 (Save)</button>
+    <button id="editBtn">✎ 編輯 (Edit)</button>
+    <button id="addColBtn" class="edit-only">＋ 新增欄位 (Add Column)</button>
+    <button id="addRowBtn" class="secondary edit-only">＋ 新增列 (Add Row)</button>
+    <button id="saveBtn" class="edit-only">💾 儲存 (Save)</button>
+    <button id="cancelBtn" class="secondary edit-only">✕ 取消 (Cancel)</button>
     <span id="saveStatus" class="save-status"></span>
   </div>
 
@@ -695,15 +702,15 @@
   function afterEdit() {
     setTimeout(() => {
       if (searchActive) applySearch(); else collapseStation();
-      scheduleSave();
     }, 0);
   }
+  // 真的有打字才算「有未儲存的變更」(立即標記, 不等失焦)
+  table.addEventListener('input', () => scheduleSave());
   tbody.addEventListener('focusout', afterEdit);
   headerRow.addEventListener('focusout', afterEdit);
 
   // ===== 資料持久化 (data_store.aspx?key=<tab> <-> data_<tab>.json) =====
   const statusEl = document.getElementById('saveStatus');
-  let saveTimer = null;
   let suppressSave = false;   // 載入/渲染期間不要觸發存檔
 
   function setStatus(text, cls) {
@@ -834,24 +841,76 @@
     return true;
   }
 
-  function scheduleSave() {
-    if (suppressSave) return;
-    clearTimeout(saveTimer);
-    setStatus('● 待儲存…', 'busy');
-    saveTimer = setTimeout(saveData, 800);
+  // ---- 編輯模式 ----
+  // 預設唯讀。按「編輯」才能修改; 只有按「儲存」才會寫入伺服器 (不再自動存檔、切換分頁也不會存)。
+  let editing = false;
+  let dirty = false;
+  let baseline = null;        // 開始編輯時伺服器上的內容 (用來偵測別人是否已更新)
+  function canon(text) { try { return JSON.stringify(JSON.parse(text)); } catch (e) { return null; } }
+  function applyEditable() {
+    document.body.classList.toggle('readonly', !editing);
+    table.querySelectorAll('td:not(.action-col), th .col-title').forEach(el => {
+      el.contentEditable = editing ? 'true' : 'false';
+    });
   }
+  // 名稱沿用 scheduleSave (各處編輯動作都會呼叫), 但現在只標記「有未儲存的變更」
+  function scheduleSave() {
+    if (suppressSave || !editing) return;
+    dirty = true;
+    setStatus('● 有未儲存的變更 (按「儲存」才會寫入)', 'busy');
+  }
+  async function fetchServerText(key) {
+    const resp = await fetch(dataUrl(key), { cache: 'no-store' });
+    if (resp.status === 204) return '';
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const text = await resp.text();
+    if (text && text.trim() && text.trim()[0] !== '{') throw new Error('回應不是 JSON');
+    return text || '';
+  }
+  async function startEdit() {
+    await loadData();                 // 先抓最新資料再開始改, 避免拿舊畫面蓋掉別人的更新
+    editing = true; dirty = false;
+    applyEditable();
+    setStatus('編輯中：改完請按「儲存」', 'busy');
+  }
+  async function cancelEdit() {
+    if (dirty && !confirm('要放棄尚未儲存的變更嗎？')) return;
+    editing = false; dirty = false;
+    await loadData();
+    applyEditable();
+  }
+  // 唯讀時擋掉所有輸入 (即使某些儲存格因重繪而帶著 contenteditable)
+  table.addEventListener('beforeinput', e => { if (!editing) e.preventDefault(); });
+  table.addEventListener('drop', e => { if (!editing) e.preventDefault(); });
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  window.isEditing = () => editing;
 
   async function saveData() {
-    clearTimeout(saveTimer);
+    if (!editing) return;
     setStatus('儲存中…', 'busy');
     const key = currentKey;
+    // 存檔前先比對: 開始編輯後若伺服器資料已被別人更新, 先問要不要覆蓋
+    try {
+      const now = await fetchServerText(key);
+      if (baseline != null && canon(now) !== canon(baseline) && (now || baseline)) {
+        if (!confirm('這個分頁在你編輯期間已被其他人更新。\n\n按「確定」＝用你的版本覆蓋對方的更新\n按「取消」＝先不儲存（可按「取消」放棄你的變更並載入最新資料）')) {
+          setStatus('● 尚未儲存：伺服器上有較新的資料', 'err');
+          return;
+        }
+      }
+    } catch (e) { /* 連不到就照舊嘗試儲存, 失敗會在下面顯示 */ }
+    const body = JSON.stringify(serializeTable());
     try {
       const resp = await fetch(dataUrl(key), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(serializeTable())
+        body: body
       });
-      if (resp.ok) setStatus('✓ 已儲存 ' + nowStr(), 'ok');
+      if (resp.ok) {
+        baseline = body; dirty = false; editing = false;
+        applyEditable();
+        setStatus('✓ 已儲存 ' + nowStr(), 'ok');
+      }
       else {
         const t = await resp.text();
         setStatus('✕ 儲存失敗 (' + resp.status + ')', 'err');
@@ -870,24 +929,31 @@
         const text = await resp.text();
         if (text && text.trim() && text.trim()[0] === '{') {
           renderFromData(JSON.parse(text));
+          baseline = text;
+          applyEditable();
           setStatus('已載入伺服器資料', 'ok');
           return;
         }
       }
       // 204 / 空 / 無檔案 → 用內建預設
       renderFromData(DEFAULTS[key]);
+      baseline = '';
+      applyEditable();
       setStatus('使用預設資料 (尚未儲存)', '');
     } catch (e) {
       // file:// 直接開啟或後端未部署 → 用內建預設, 不報錯
       renderFromData(DEFAULTS[key]);
+      baseline = null;
+      applyEditable();
       setStatus('離線模式 (未連到 data_store.aspx)', '');
     }
   }
 
   async function switchTab(key) {
     if (key === currentKey || !TABS[key]) return;
-    clearTimeout(saveTimer);
-    await saveData();                 // 先把目前分頁存檔
+    // 切換分頁不會存檔; 有未儲存的變更時先問
+    if (dirty && !confirm('目前分頁有尚未儲存的變更，切換分頁會放棄這些變更。\n\n要放棄並切換嗎？（想保留請按取消，再按「儲存」）')) return;
+    editing = false; dirty = false;
     // 清除搜尋狀態
     searchInput.value = '';
     searchActive = false;
@@ -908,6 +974,7 @@
 
   // 在儲存格內貼上圖片 → 以 base64 data URL 插入 <img> (Map / Location 等欄位)
   tbody.addEventListener('paste', e => {
+    if (!editing) { e.preventDefault(); return; }
     const items = (e.clipboardData && e.clipboardData.items) || [];
     let handled = false;
     for (const it of items) {
@@ -973,6 +1040,8 @@
   document.getElementById('addColBtn').addEventListener('click', addColumn);
   document.getElementById('addRowBtn').addEventListener('click', addRow);
   document.getElementById('saveBtn').addEventListener('click', saveData);
+  document.getElementById('editBtn').addEventListener('click', startEdit);
+  document.getElementById('cancelBtn').addEventListener('click', cancelEdit);
 
   // ===== 各分頁內建預設資料 (伺服器沒有資料時使用) =====
   const DEFAULTS = {
@@ -1351,8 +1420,12 @@
       history.push({ role: 'assistant', text: content });
 
       if (actions.length) {
-        const n = applyActions(actions);
-        if (n > 0) addBubble('system', '✅ 已套用 ' + n + ' 項表格變更。');
+        if (!window.isEditing || !window.isEditing()) {
+          addBubble('system', '⚠️ 目前是唯讀模式，沒有套用變更。請先按上方「✎ 編輯」，再請我加入一次。');
+        } else {
+          const n = applyActions(actions);
+          if (n > 0) addBubble('system', '✅ 已把 ' + n + ' 項變更放進表格，請確認後按「儲存」才會寫入。');
+        }
       }
     } catch (err) {
       thinking.textContent = '⚠️ 連線失敗：' + err.message + '（請確認 ai_proxy.aspx 已部署且 web.config 設定正確）';

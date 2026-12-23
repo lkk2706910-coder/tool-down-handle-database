@@ -131,6 +131,8 @@
     border: 0; border-radius: 0; margin: 4px 4px 4px 8px; padding: 5px 8px;
     background: var(--paper); color: var(--ink); max-width: 230px;
   }
+  .edit-banner { margin-top: 12px; background: var(--gold); color: var(--ink); padding: 6px 10px; font-weight: 700; font-size: 13px; }
+  body.editing .desk { box-shadow: 0 -4px 0 0 var(--gold), 0 4px 0 0 var(--gold), -4px 0 0 0 var(--gold), 4px 0 0 0 var(--gold); }
   .result-info { margin-top: 10px; font-size: 13px; color: var(--paper-d); min-height: 1.6em; }
 
   /* ============ 書櫃 ============ */
@@ -372,7 +374,9 @@
       <input type="search" id="q" class="px" placeholder="輸入關鍵字找館藏…（多個關鍵字用空白分隔，例：Faceplate arcing）" autocomplete="off">
       <button class="btn" id="clearBtn" type="button">清除</button>
       <button class="btn blue" id="askBtn" type="button">問館員 ▶</button>
+      <button class="btn paper" id="editToggle" type="button" aria-pressed="false">✎ 編輯</button>
     </div>
+    <div class="edit-banner" id="editBanner" hidden>✎ 編輯模式：可以新增、修改、刪除館藏。每筆都要按「儲存上架」或「加入館藏」才會寫入；完成後請按「完成編輯」。</div>
     <div class="tabs" id="tabs" role="tablist"></div>
     <div class="facets" id="facets"></div>
     <div class="result-info" id="resultInfo" aria-live="polite"></div>
@@ -502,6 +506,7 @@
   let byCode = {};
   let online = false;        // 是否連得到 data_store.aspx (可寫入)
   const view = { shelf: 'all', q: '', facets: {} };
+  let editMode = false;      // 預設唯讀; 按「編輯」才會出現新增/修改/刪除, 也才允許 AI 加入館藏
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -596,6 +601,13 @@
     const results = await Promise.all(SOURCES.map(loadSource));
     SOURCES.forEach((s, i) => { store[s.key] = results[i]; });
     rebuild();
+  }
+  // 寫入前先抓伺服器上最新的資料, 把變更套在最新版上再存, 避免用舊畫面蓋掉別人剛加的內容
+  async function refreshSource(src) {
+    let r;
+    try { r = await fetchJson(storeUrl(src.key)); }
+    catch (e) { throw new Error('無法取得最新資料（' + e.message + '）'); }
+    store[src.key] = r.empty ? null : r.data;
   }
   async function saveSource(src) {
     const resp = await fetch(storeUrl(src.key), {
@@ -790,6 +802,7 @@
       '<span class="c">' + list.length + ' 筆</span></button></div>';
   }
   function actionsHTML(shelfKey) {
+    if (!editMode) return '';
     return SOURCES.filter(s => s.shelf === shelfKey).map(s =>
       s.type === 'records'
         ? '<button class="btn small green" data-add="' + s.key + '">＋ 新增' + esc(s.noun) + '</button>'
@@ -813,7 +826,7 @@
       '<div class="spines">' +
       (list.length
         ? spines
-        : '<div class="empty-shelf">這個書櫃還沒有藏書。' + actionsHTML(k) + '</div>') +
+        : '<div class="empty-shelf">這個書櫃還沒有藏書。' + (editMode ? actionsHTML(k) : '按上方「✎ 編輯」後可以新增。') + '</div>') +
       '</div></section>';
   }
   function cardHTML(b, tk) {
@@ -837,7 +850,7 @@
     const list = filtered();
     $('resultInfo').textContent = '找到 ' + list.length + ' 冊' +
       (view.shelf !== 'all' ? '（' + SHELVES[view.shelf].name + '）' : '') + (tk.length ? '，關鍵字：' + tk.join('、') : '');
-    const acts = view.shelf !== 'all' ? '<div class="shelf-actions">' + actionsHTML(view.shelf) + '</div>' : '';
+    const acts = view.shelf !== 'all' && editMode ? '<div class="shelf-actions">' + actionsHTML(view.shelf) + '</div>' : '';
     main.innerHTML = acts + (list.length
       ? '<div class="cards">' + list.map(b => cardHTML(b, tk)).join('') + '</div>'
       : '<div class="nores px">找不到符合的館藏。<br>試試換個關鍵字，或直接' +
@@ -884,7 +897,7 @@
     const box = $('bookBox');
     box.style.setProperty('--cover', SHELVES[b.shelf].color);
     const body = b.fields.map(fieldHTML).join('') || '<div class="field wide">（這本書還沒有內容）</div>';
-    const edit = b.src.type === 'records'
+ const edit = !editMode ? '' : b.src.type === 'records'
       ? '<button class="btn small" data-act="edit">✎ 編輯</button><button class="btn small red" data-act="del">🗑 刪除</button>'
       : '<a class="btn small" href="editor.html#' + b.src.key + '">✎ 到編輯桌修改</a>';
     box.innerHTML =
@@ -927,7 +940,7 @@
         '<button class="btn small paper" data-open="' + b.code + '">單獨翻開</button></div>' +
         '<h3>' + esc(b.title) + '</h3><div class="book-body">' +
         b.fields.filter(f => f.label !== b.vendorCol && f.label !== b.stationCol).map(fieldHTML).join('') + '</div></section>').join('') + '</div>' +
-      '<div class="book-foot"><a class="btn small" href="editor.html#tooldown">✎ 到編輯桌修改</a><span class="sp"></span>' +
+      '<div class="book-foot">' + (editMode ? '<a class="btn small" href="editor.html#tooldown">✎ 到編輯桌修改</a>' : '') + '<span class="sp"></span>' +
       '<button class="btn small blue" data-act="ask">問館員這個 vendor</button>' +
       '<button class="btn small paper" data-act="close">闔上</button></div>';
     $('bookOv').classList.add('show');
@@ -996,6 +1009,7 @@
     return store[src.key][src.listKey];
   }
   function openForm(src, idx, prefill) {
+    if (!editMode) { toast('請先按「✎ 編輯」進入編輯模式', true); return; }
     const rec = idx >= 0 ? ensureList(src)[idx] : (prefill || {});
     formCtx = { src: src, idx: idx, imgs: {}, pdf: rec.pdf || null, pdfFile: null };
     src.fields.forEach(f => { if (f.type === 'img') formCtx.imgs[f.k] = rec[f.k] || ''; });
@@ -1104,8 +1118,10 @@
   });
   $('formOv').addEventListener('submit', async e => {
     e.preventDefault();
-    const src = formCtx.src, idx = formCtx.idx, list = ensureList(src);
+    const src = formCtx.src, idx = formCtx.idx;
+    let list = ensureList(src);
     const rec = idx >= 0 ? Object.assign({}, list[idx]) : {};
+    const origId = idx >= 0 ? list[idx].id : null;
     for (const f of src.fields) {
       if (f.type === 'img') { rec[f.k] = formCtx.imgs[f.k] || ''; continue; }
       if (f.type === 'pdf') continue;
@@ -1127,10 +1143,15 @@
         toast('PDF 上傳失敗：' + err.message, true); return;
       }
     } else if (!formCtx.pdf) { delete rec.pdf; delete rec.pdfPages; }
-    const backup = list.slice();
-    let newIdx = idx;
-    if (idx >= 0) list[idx] = rec; else { list.unshift(rec); newIdx = 0; }       // 新書放最前面
+    let backup = null, newIdx = idx;
     try {
+      await refreshSource(src);                              // 套在伺服器最新版上
+      list = ensureList(src); backup = list.slice();
+      if (idx >= 0) {
+        newIdx = origId ? list.findIndex(x => x && x.id === origId) : idx;
+        if (newIdx < 0 || !list[newIdx]) throw new Error('這筆資料已被其他人刪除，無法儲存修改');
+        list[newIdx] = rec;
+      } else { list.unshift(rec); newIdx = 0; }              // 新書放最前面
       await saveSource(src);
       const nowUrl = rec.pdf ? rec.pdf.url : '';
       if (oldPdfUrl && oldPdfUrl !== nowUrl) removePdf(oldPdfUrl);               // 換檔/移除後清掉舊檔
@@ -1138,7 +1159,8 @@
       closeForm(); rebuild(); toast('已儲存上架：' + src.prefix + '-' + (newIdx + 1));
       openBook(src.prefix + '-' + (newIdx + 1));
     } catch (err) {
-      store[src.key][src.listKey] = backup;
+      if (backup) store[src.key][src.listKey] = backup;
+      rebuild();
       if (uploadedUrl) removePdf(uploadedUrl);
       btn.disabled = false; btn.textContent = '💾 儲存上架';
       toast('儲存失敗：' + err.message + '（需部署在有 data_store.aspx 的 IIS 站台才能寫入）', true);
@@ -1146,11 +1168,22 @@
   });
   async function deleteRecord(b) {
     if (!confirm('確定要把「' + b.code + ' ' + b.title + '」下架刪除嗎？此動作無法復原。')) return;
-    const list = ensureList(b.src), backup = list.slice();
-    list.splice(b.idx, 1);
-    const pdfUrl = list.length !== backup.length && backup[b.idx] && backup[b.idx].pdf ? backup[b.idx].pdf.url : '';
-    try { await saveSource(b.src); if (pdfUrl) removePdf(pdfUrl); closeBook(); rebuild(); toast('已刪除 ' + b.code); }
-    catch (err) { store[b.src.key][b.src.listKey] = backup; toast('刪除失敗：' + err.message, true); }
+    const id = ensureList(b.src)[b.idx] && ensureList(b.src)[b.idx].id;
+    let backup = null;
+    try {
+      await refreshSource(b.src);                            // 在伺服器最新版上刪
+      const list = ensureList(b.src); backup = list.slice();
+      const j = id ? list.findIndex(x => x && x.id === id) : b.idx;
+      if (j < 0) throw new Error('這筆資料已經不在了（可能已被其他人刪除）');
+      const pdfUrl = list[j] && list[j].pdf ? list[j].pdf.url : '';
+      list.splice(j, 1);
+      await saveSource(b.src);
+      if (pdfUrl) removePdf(pdfUrl);
+      closeBook(); rebuild(); toast('已刪除 ' + b.code);
+    } catch (err) {
+      if (backup) store[b.src.key][b.src.listKey] = backup;
+      rebuild(); toast('刪除失敗：' + err.message, true);
+    }
   }
 
   /* ================= PDF: 擷取文字/圖片 → JSON, 原檔上傳 ================= */
@@ -1290,6 +1323,24 @@
       note: note
     };
   }
+
+  function setEditMode(on) {
+    editMode = !!on;
+    document.body.classList.toggle('editing', editMode);
+    const t = $('editToggle');
+    t.textContent = editMode ? '✔ 完成編輯' : '✎ 編輯';
+    t.className = 'btn ' + (editMode ? 'green' : 'paper');
+    t.setAttribute('aria-pressed', String(editMode));
+    $('editBanner').hidden = !editMode;
+    render();
+    if (vendorOpen) openVendor(vendorOpen.name, vendorOpen.station);
+    else if (openCode) openBook(openCode);
+  }
+  $('editToggle').addEventListener('click', () => {
+    if (editMode && $('formOv').classList.contains('show') && !confirm('表單還沒儲存，確定要結束編輯嗎？')) return;
+    if (editMode) closeForm();
+    setEditMode(!editMode);
+  });
 
   /* ================= 事件 ================= */
   let qTimer;
@@ -1488,6 +1539,7 @@
         it.shown.map(kv => '<div class="kv"><b>' + esc(kv[0]) + '：</b>' + esc(kv[1].length > 160 ? kv[1].slice(0, 160) + '…' : kv[1]) + '</div>').join('') +
         (it.missing.length ? '<div class="warn">⚠ 必填欄位沒有內容：' + esc(it.missing.join('、')) + '</div>' : '') + '</div>').join('') +
       (canImg ? '<label><input type="checkbox" data-keepimg checked> 把截圖一併存成這筆資料的圖片</label>' : '') +
+      '<div class="h">（需先按檢索台的「✎ 編輯」進入編輯模式）</div>' +
       '<div><button class="btn small green" data-padd>✔ 加入館藏</button>' +
       (single ? '<button class="btn small" data-pedit>✎ 先修改再加入</button>' : '') +
       '<button class="btn small paper" data-pcancel>取消</button></div>';
@@ -1501,8 +1553,17 @@
   async function commitProposal(div) {
     const p = proposals[div.dataset.pid];
     if (!p) return;
+    if (!editMode) { toast('請先按檢索台的「✎ 編輯」進入編輯模式，再按「加入館藏」', true); $('editToggle').focus(); return; }
     const keepBox = div.querySelector('[data-keepimg]'), keep = !!(keepBox && keepBox.checked);
     div.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try {                                                    // 先抓各目標的最新資料, 加在最新版上
+      const seenSrc = [];
+      for (const it of p.items) if (seenSrc.indexOf(it.src) < 0) { seenSrc.push(it.src); await refreshSource(it.src); }
+    } catch (err) {
+      rebuild();
+      div.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      toast('加入失敗：' + err.message, true); return;
+    }
     const backups = {}, touched = [];
     const added = [];                                       // [src, rec]
     p.items.forEach(it => {
@@ -1516,6 +1577,7 @@
         rec.id = src.key + '-' + new Date().toISOString().slice(0, 10) + '-' + Math.random().toString(36).slice(2, 7);
         ensureList(src).unshift(rec); added.push([src, rec]);
       } else {
+        if (!store[src.key]) store[src.key] = { title: src.label, headers: Object.keys(it.rec), rows: [] };
         store[src.key].rows = store[src.key].rows || [];
         store[src.key].rows.push(it.rec); added.push([src, it.rec]);
       }
@@ -1586,6 +1648,7 @@
     else if (e.target.closest('[data-pcancel]')) { delete proposals[div.dataset.pid]; div.innerHTML = '<div class="h">（已取消，沒有加入）</div>'; }
     else if (e.target.closest('[data-pedit]')) {
       const p = proposals[div.dataset.pid]; if (!p) return;
+      if (!editMode) { toast('請先按檢索台的「✎ 編輯」進入編輯模式', true); return; }
       const keepBox = div.querySelector('[data-keepimg]');
       openForm(p.items[0].src, -1, withImage(p.items[0], p, !!(keepBox && keepBox.checked)));
       delete proposals[div.dataset.pid]; div.innerHTML = '<div class="h">（已帶入表單，請在表單按「儲存上架」）</div>';
@@ -1660,7 +1723,7 @@
   $('aiChips').addEventListener('click', e => { if (e.target.classList.contains('chip')) ask(e.target.textContent); });
   function greet() {
     aiLog.innerHTML = '';
-    addBubble('assistant', '你好，我是館員貓頭鷹 🦉\n告訴我你遇到的狀況（機台、異常現象、defect 特徵…），我會從館藏找答案，並附上索書號讓你翻原文。\n也可以按 📎 或直接貼上截圖，我會幫你整理成一筆資料，確認後加入館藏。');
+    addBubble('assistant', '你好，我是館員貓頭鷹 🦉\n告訴我你遇到的狀況（機台、異常現象、defect 特徵…），我會從館藏找答案，並附上索書號讓你翻原文。\n也可以按 📎 或直接貼上截圖，我會幫你整理成一筆資料；要加入館藏需先按「✎ 編輯」進入編輯模式。');
   }
   function openAI(question) {
     $('aiPanel').classList.add('show'); $('aiFab').style.display = 'none';
@@ -1680,7 +1743,7 @@
   /* ================= 啟動 ================= */
   renderStats(); renderTabs(); render(); renderChips();
   loadAll().then(() => {
-    if (!online) $('resultInfo').textContent += '（唯讀模式：未連到 data_store.aspx，新增/編輯無法儲存）';
+    if (!online) $('resultInfo').textContent += '（未連到 data_store.aspx，新增/編輯無法儲存）';
     openFromHash();
   });
   window.addEventListener('hashchange', openFromHash);
