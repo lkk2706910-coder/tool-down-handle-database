@@ -408,12 +408,14 @@
   const SHELVES = {
     handle: { name: 'Tool Down Handle',         zh: '機台異常處理',  color: '#cf5a41' },
     defect: { name: 'Defect Case Lesson Learn', zh: '缺陷案例經驗',  color: '#4a78c9' },
-    manual: { name: 'Tool Manual',              zh: '機台手冊',      color: '#56a46c' }
+    manual: { name: 'Tool Manual',              zh: '機台手冊',      color: '#56a46c' },
+    emst:   { name: 'EMST',                     zh: 'EMST 資料',     color: '#8a5fc4' }
   };
   const SPINE_COLORS = {
     handle: ['#cf5a41', '#b8433a', '#e0803a', '#a8324a'],
     defect: ['#4a78c9', '#3a5ea8', '#6b62c4', '#2f8aa8'],
-    manual: ['#56a46c', '#3f8a5a', '#8aa83a', '#2f9a8a']
+    manual: ['#56a46c', '#3f8a5a', '#8aa83a', '#2f9a8a'],
+    emst:   ['#8a5fc4', '#6f48a8', '#a85fb4', '#5f4fc4']
   };
 
   // 缺陷案例欄位 (與 defect-notice repo 的 defect_lessons.json 相同)
@@ -449,6 +451,9 @@
     { k: 'image',    label: '圖片',       type: 'img' },
     { k: 'pdf',      label: 'PDF 檔案',   type: 'pdf', wide: true }
   ];
+  // EMST 書櫃: 欄位與手冊相同 (標題 / 適用機台 / 類別 / 內容 / 圖片 / PDF…)
+  const EMST_FIELDS = MANUAL_FIELDS.map(f => f.k === 'title' ? Object.assign({}, f, { label: '標題' })
+    : f.k === 'category' ? Object.assign({}, f, { hint: '自訂分類，可用來篩選' }) : f);
   // PDF 上傳: 原檔存 manuals/ (file_store.aspx); 每頁文字 + 圖片另存 data_pdf_<id>.json
   const FILE_API_URL = 'file_store.aspx';
   const PDF_URL_RE = /^manuals\/(\d{8}_\d{6}_[0-9a-f]{8})\.pdf$/;
@@ -465,11 +470,13 @@
       listKey: 'cases',   fields: CASE_FIELDS,   noun: 'Defect Case' },
     { key: 'particle', shelf: 'defect', prefix: 'PL', label: 'Particle Lesson Learn', type: 'table',   file: 'data_particle.json' },
     { key: 'manual',   shelf: 'manual', prefix: 'TM', label: 'Tool Manual',           type: 'records', file: 'data_manual.json',
-      listKey: 'manuals', fields: MANUAL_FIELDS, noun: '手冊' }
+      listKey: 'manuals', fields: MANUAL_FIELDS, noun: '手冊' },
+    { key: 'emst',     shelf: 'emst',   prefix: 'EM', label: 'EMST',                  type: 'records', file: 'data_emst.json',
+      listKey: 'items',   fields: EMST_FIELDS,   noun: ' EMST 資料' }
   ];
   const NO_VENDOR = '未指定 Vendor';
   const SRC = {}; SOURCES.forEach(s => { SRC[s.key] = s; });
-  const CODE_RE = /\[\s*((?:TD|RU|DC|PL|TM)-\d+)\s*\]/g;
+  const CODE_RE = /\[\s*((?:TD|RU|DC|PL|TM|EM)-\d+)\s*\]/g;
 
   /* ================= 狀態 ================= */
   const store = {};          // key -> 原始 JSON 資料
@@ -650,7 +657,7 @@
             title = [oneLine(rec.equipment), oneLine(rec.parts)].filter(Boolean).join(' ／ ') || '(未命名案例)';
             sub = [oneLine(rec.date), oneLine(rec.category), oneLine(rec.defectType)].filter(Boolean).join(' · ');
           } else {
-            title = oneLine(rec.title) || '(未命名手冊)';
+            title = oneLine(rec.title) || '(未命名)';
             sub = [oneLine(rec.tool), oneLine(rec.category), oneLine(rec.updated)].filter(Boolean).join(' · ');
           }
           const facets = {};
@@ -1307,14 +1314,14 @@
   let aiHistory = [];
   const SYSTEM_PROMPT =
     '你是「Tool Down 圖書館」的 AI 館員，服務對象是半導體廠的設備/製程工程師。\n' +
-    '圖書館有三個書區：Tool Down Handle（機台異常處理流程與內規）、Defect Case Lesson Learn（缺陷案例與 Particle 經驗）、Tool Manual（機台手冊）。\n' +
+    '圖書館有四個書區：Tool Down Handle（機台異常處理流程與內規）、Defect Case Lesson Learn（缺陷案例與 Particle 經驗）、Tool Manual（機台手冊）、EMST（EMST 相關資料）。\n' +
     '每次使用者訊息會附上【館藏】(JSON 陣列，每筆含 code 索書號、shelf 書區、source 來源、title 與 fields 內容)。\n' +
     '規則：\n' +
     '1) 只能根據【館藏】內容回答，不可自行編造機台步驟、參數或案例；館藏沒有的就明說「館藏目前沒有這項資料」，並建議可以改查的關鍵字或可以補充的資料。\n' +
     '2) 每個重點後面都要用方括號標註來源索書號，例如 [DC-12]、[TD-1]；可同時標多個。索書號必須照抄館藏的 code。\n' +
     '3) 用繁體中文、先講結論再條列重點；處理步驟請依原順序條列。\n' +
     '4) 若問題與多筆館藏有關，請歸納共同點（例如相同 parts、相同 defect type、相同機台），並列出最相關的幾筆。\n' +
-    '5) 手冊若附 PDF，「PDF 內文節錄」是與問題最相關的幾頁（含 page 頁碼）；引用時請加頁碼，例如 [TM-1] p.3。PDF 裡的圖片你看不到，需要看圖時請提醒使用者翻開該書。\n' +
+    '5) 館藏若附 PDF，「PDF 內文節錄」是與問題最相關的幾頁（含 page 頁碼）；引用時請加頁碼，例如 [TM-1] p.3。PDF 裡的圖片你看不到，需要看圖時請提醒使用者翻開該書。\n' +
     '6) 不要輸出 JSON 或程式碼區塊，回覆保持精簡。';
 
   // 給 AI 的館藏 (去掉 base64 圖片, 只留文字)
