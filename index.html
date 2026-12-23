@@ -262,7 +262,6 @@
   .ventry .top { display: flex; gap: 8px; align-items: center; }
   .ventry h3 { margin: 6px 0 0; font-size: 17px; }
   .ventry .book-body { padding: 0 0 6px; }
-  .ocrtext { white-space: pre-wrap; word-break: break-word; font-size: 13px; color: var(--ink-soft); border-left: 4px solid var(--paper-d); padding-left: 8px; margin-top: 4px; }
   .pdfbox { border: 4px solid var(--ink); background: #fffaf0; padding: 8px 10px; }
   .pdfbox .meta { font-size: 13px; color: var(--ink-soft); }
   .pdfbox .hits { font-size: 13px; margin-top: 4px; }
@@ -462,8 +461,6 @@
   const MAX_PDF_TEXT = 300000;          // 擷取文字上限 (字元)
   const MAX_PDF_IMAGES = 150;           // 擷取圖片上限 (張)
   const MAX_PDF_IMG_CHARS = 30000000;   // 圖片 base64 總量上限
-  const MAX_OCR_IMAGES = 80;            // 每份 PDF 最多送幾張圖給 AI 辨識文字 (控制時間與 token)
-  const OCR_PARALLEL = 3;
 
   // 館藏來源: 每個來源對應一個 data_store key (= 一個 JSON 檔)
   const SOURCES = [
@@ -473,9 +470,9 @@
       listKey: 'cases',   fields: CASE_FIELDS,   noun: 'Defect Case' },
     { key: 'particle', shelf: 'defect', prefix: 'PL', label: 'Particle Lesson Learn', type: 'table',   file: 'data_particle.json' },
     { key: 'manual',   shelf: 'manual', prefix: 'TM', label: 'Tool Manual',           type: 'records', file: 'data_manual.json',
-      listKey: 'manuals', fields: MANUAL_FIELDS, noun: '手冊', ocr: true },
+      listKey: 'manuals', fields: MANUAL_FIELDS, noun: '手冊' },
     { key: 'emst',     shelf: 'emst',   prefix: 'EM', label: 'EMST',                  type: 'records', file: 'data_emst.json',
-      listKey: 'items',   fields: EMST_FIELDS,   noun: ' EMST 資料', ocr: true }
+      listKey: 'items',   fields: EMST_FIELDS,   noun: ' EMST 資料' }
   ];
   const NO_VENDOR = '未指定 Vendor';
   const SRC = {}; SOURCES.forEach(s => { SRC[s.key] = s; });
@@ -650,10 +647,7 @@
               return { label: f.label, text: pdf ? (pdf.name || '') + '\n' + pageTexts.join('\n') : '', images: [], wide: true, key: f.k,
                        pdf: pdf, pageTexts: pageTexts };
             }
-            if (f.type === 'img') {
-              const ocr = raw && rec[f.k + 'Text'] ? String(rec[f.k + 'Text']) : '';
-              return { label: f.label, text: ocr, images: raw ? [raw] : [], wide: !!ocr, key: f.k, ocr: ocr, isImg: true };
-            }
+            if (f.type === 'img') return { label: f.label, text: '', images: raw ? [raw] : [], wide: false, key: f.k };
             const lines = f.list ? raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : null;
             return { label: f.label, text: raw, list: lines && lines.length > 1 ? lines : null, images: [],
                      wide: !!f.wide, link: f.type === 'link', key: f.k };
@@ -844,7 +838,7 @@
     const hasText = f.pageTexts.some(t => t.trim());
     return '<div class="field wide"><span class="lab">' + esc(f.label) + '</span><div class="pdfbox">' +
       '<div><b>📄 ' + esc(pdf.name || 'PDF') + '</b></div>' +
-      '<div class="meta">' + fmtSize(pdf.size || 0) + ' · ' + (pdf.pages || '?') + ' 頁 · 已擷取圖片 ' + (pdf.images || 0) + ' 張' + (pdf.ocr ? '（其中 ' + pdf.ocr + ' 張辨識出文字）' : '') +
+      '<div class="meta">' + fmtSize(pdf.size || 0) + ' · ' + (pdf.pages || '?') + ' 頁 · 已擷取圖片 ' + (pdf.images || 0) + ' 張' +
       (hasText ? '' : ' · ⚠ 沒有可擷取的文字（可能是掃描檔），搜尋與 AI 讀不到內文') +
       (pdf.truncated ? ' · ⚠ 內容過多，只擷取到上限為止' : '') + '</div>' +
       (hits.length ? '<div class="hits">🔎 關鍵字出現在：' + hits.slice(0, 30).map(n =>
@@ -857,12 +851,6 @@
   function fieldHTML(f) {
     if (f.pdf) return pdfFieldHTML(f);
     if (f.key === 'pdf') return '';
-    if (f.isImg) {
-      if (!f.images.length || !/^data:image\/|^https?:\/\//i.test(f.images[0])) return '';
-      return '<div class="field' + (f.wide ? ' wide' : '') + '"><span class="lab">' + esc(f.label) + '</span>' +
-        '<img src="' + esc(f.images[0]) + '" alt="' + esc(f.label) + '">' +
-        (f.ocr ? '<div class="ocrtext"><b>圖中文字（AI 辨識）</b>\n' + esc(f.ocr) + '</div>' : '') + '</div>';
-    }
     let inner = '';
     if (f.list && f.list.length) inner += '<ol>' + f.list.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>';
     else if (f.link && /^(https?:)?\/\//i.test(f.text.trim())) inner += '<a href="' + esc(f.text.trim()) + '" target="_blank" rel="noopener noreferrer">' + esc(f.text.trim()) + '</a>';
@@ -966,10 +954,8 @@
       const r = await fetchJson(storeUrl('pdf_' + m[1]));
       const pages = (r.data && r.data.pages) || [];
       let html = '';
-      pages.forEach(pg => (pg.images || []).forEach((src, i) => {
-        const t = (pg.imageTexts && pg.imageTexts[i]) || '';
-        if (/^data:image\//.test(src)) html += '<figure><img src="' + esc(src) + '" alt="PDF 第 ' + pg.page + ' 頁的圖片"><figcaption>p.' + pg.page +
-          (t ? '<div class="ocrtext">' + esc(t.slice(0, 300)) + (t.length > 300 ? '…' : '') + '</div>' : '') + '</figcaption></figure>';
+      pages.forEach(pg => (pg.images || []).forEach(src => {
+        if (/^data:image\//.test(src)) html += '<figure><img src="' + esc(src) + '" alt="PDF 第 ' + pg.page + ' 頁的圖片"><figcaption>p.' + pg.page + '</figcaption></figure>';
       }));
       holder.innerHTML = html || '（沒有圖片）';
     } catch (e) { holder.textContent = '圖片載入失敗：' + e.message; }
@@ -1009,7 +995,7 @@
         if (f.type === 'pdf') {
           return '<div class="f wide">' + lab + '<div class="form-pdf" data-pdfbox></div>' +
             '<input type="file" accept="application/pdf,.pdf" id="' + id + '" data-pdffile="1">' +
-            '<span class="hint">上限 50MB。儲存時會自動擷取每頁文字與圖片並存成 JSON，圖片裡的文字會送 AI 辨識，讓搜尋與 AI 館員讀得到。圖多時需等候。</span></div>';
+            '<span class="hint">上限 50MB。儲存時會自動擷取每頁文字與圖片並存成 JSON，讓搜尋與 AI 館員讀得到內文。</span></div>';
         }
         if (f.type === 'img') {
           return '<div class="f">' + lab + '<div class="imgbox" data-img="' + f.k + '" tabindex="0"></div>' +
@@ -1114,21 +1100,10 @@
     const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
     const oldPdfUrl = idx >= 0 && list[idx].pdf ? list[idx].pdf.url : '';
     let uploadedUrl = '', pdfNote = '';
-    if (src.ocr) {                                         // 圖片欄位: 圖有換過才重新辨識
-      for (const f of src.fields) {
-        if (f.type !== 'img') continue;
-        const old = idx >= 0 ? (list[idx][f.k] || '') : '';
-        if (!rec[f.k]) { delete rec[f.k + 'Text']; continue; }
-        if (rec[f.k] === old && rec[f.k + 'Text'] != null) continue;
-        btn.textContent = 'AI 辨識圖片文字…';
-        try { rec[f.k + 'Text'] = await ocrImage(rec[f.k]); }
-        catch (err) { delete rec[f.k + 'Text']; pdfNote = '圖片文字辨識失敗（' + err.message + '）：圖片已存，但圖中文字搜不到。'; }
-      }
-    }
     if (formCtx.pdfFile) {
       try {
         const done = await processPdf(formCtx.pdfFile, msg => { btn.textContent = msg; });
-        rec.pdf = done.pdf; rec.pdfPages = done.pageTexts; uploadedUrl = done.pdf.url; pdfNote = done.note || pdfNote;
+        rec.pdf = done.pdf; rec.pdfPages = done.pageTexts; uploadedUrl = done.pdf.url; pdfNote = done.note;
       } catch (err) {
         btn.disabled = false; btn.textContent = '💾 儲存上架';
         toast('PDF 上傳失敗：' + err.message, true); return;
@@ -1250,42 +1225,6 @@
     doc.destroy();
     return { pages: pages, numPages: numPages, images: imgCount, truncated: truncated };
   }
-  // 圖片文字辨識 (OCR): 把圖送到 AI Gateway, 請模型逐字抄錄圖中文字
-  const OCR_PROMPT = '請逐字抄錄這張圖片中所有看得到的文字（保留原本的語言與數字，不要翻譯、不要解釋、不要加任何說明）。' +
-    '表格請一列一行、欄位之間用 | 分隔。如果圖片中完全沒有文字，只回覆 NONE。';
-  async function ocrImage(dataUrl) {
-    const resp = await fetch(AI_API_URL, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: [{ role: 'user', content: [
-        { type: 'text', text: OCR_PROMPT }, { type: 'image_url', image_url: { url: dataUrl } }] }] })
-    });
-    const raw = await resp.text();
-    let data = null; try { data = JSON.parse(raw); } catch (e) {}
-    if (data && data.ok === false) throw new Error(data.error === 'needLogin' ? '尚未登入或登入逾時' : String(data.error));
-    if (!resp.ok) {
-      const em = data && data.error ? (typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error))) : 'HTTP ' + resp.status;
-      throw new Error(em);
-    }
-    let text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-    if (typeof text !== 'string') throw new Error('AI 沒有回覆內容');
-    text = text.replace(/^```[a-z]*\n?|```$/gim, '').trim();
-    return /^none[.。]?$/i.test(text) ? '' : text.slice(0, 6000);
-  }
-  // 批次辨識: 同時最多 OCR_PARALLEL 張; 連續失敗就停 (例如模型不支援圖片), 回傳已完成的部分
-  async function ocrImages(urls, onProgress) {
-    const texts = urls.map(() => '');
-    let next = 0, done = 0, fails = 0, lastErr = '', stopped = false;
-    async function worker() {
-      while (!stopped && next < urls.length) {
-        const i = next++;
-        try { texts[i] = await ocrImage(urls[i]); fails = 0; }
-        catch (e) { lastErr = e.message; if (++fails >= 3 || done === 0) stopped = true; }
-        done++; onProgress(done, urls.length);
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(OCR_PARALLEL, urls.length) }, worker));
-    return { texts: texts, error: stopped ? lastErr : '', failed: lastErr && !stopped ? lastErr : '' };
-  }
   async function fileApi(query, body) {
     const resp = await fetch(FILE_API_URL + query, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: body });
     const text = await resp.text();
@@ -1310,20 +1249,6 @@
     } catch (e) {
       note = 'PDF 已上傳，但無法擷取內文（' + e.message + '），搜尋與 AI 讀不到這份 PDF 的內容。';
     }
-    let ocrCount = 0;
-    if (ext && ext.images) {
-      const refs = [];                                     // [頁索引, 圖索引]
-      ext.pages.forEach((pg, pi) => pg.images.forEach((src, ii) => { if (refs.length < MAX_OCR_IMAGES) refs.push([pi, ii]); }));
-      const r = await ocrImages(refs.map(x => ext.pages[x[0]].images[x[1]]), (n, total) => status('AI 辨識圖片文字 ' + n + '/' + total + '…'));
-      refs.forEach((x, k) => {
-        const pg = ext.pages[x[0]];
-        pg.imageTexts = pg.imageTexts || pg.images.map(() => '');
-        pg.imageTexts[x[1]] = r.texts[k];
-        if (r.texts[k]) ocrCount++;
-      });
-      if (r.error) note = '圖片文字辨識中斷（' + r.error + '）：圖片已存，但未辨識的圖片其文字搜不到。';
-      else if (ext.images > MAX_OCR_IMAGES) note = '圖片超過 ' + MAX_OCR_IMAGES + ' 張，只辨識了前 ' + MAX_OCR_IMAGES + ' 張的文字。';
-    }
     status('上傳 PDF 中…');
     const up = await fileApi('', file);
     const m = PDF_URL_RE.exec(up.url || '');
@@ -1338,16 +1263,12 @@
         removePdf(up.url);
         throw new Error('PDF 內容 JSON 存不進去（' + e.message + '）');
       }
-      if (!ext.pages.some(p => p.text) && !ocrCount) note = '這份 PDF 沒有可擷取的文字（可能是掃描檔）：圖片已存，但搜尋與 AI 讀不到內文。';
+      if (!ext.pages.some(p => p.text)) note = '這份 PDF 沒有可擷取的文字（可能是掃描檔）：圖片已存，但搜尋與 AI 讀不到內文。';
     }
     return {
       pdf: { name: file.name, url: up.url, size: file.size, pages: ext ? ext.numPages : 0, images: ext ? ext.images : 0,
-             ocr: ocrCount, truncated: !!(ext && ext.truncated) },
-      // 每頁可搜尋文字 = 文字層 + 該頁圖片辨識出的文字
-      pageTexts: ext ? ext.pages.map(p => {
-        const it = (p.imageTexts || []).filter(Boolean);
-        return p.text + (it.length ? (p.text ? '\n' : '') + '【圖片文字】\n' + it.join('\n') : '');
-      }) : [],
+             truncated: !!(ext && ext.truncated) },
+      pageTexts: ext ? ext.pages.map(p => p.text) : [],
       note: note
     };
   }
