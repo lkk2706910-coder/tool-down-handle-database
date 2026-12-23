@@ -1,0 +1,28 @@
+{
+  "manuals": [
+    {
+      "id": "manual-sample-001",
+      "title": "【範例】機台 PM 後復機檢查表",
+      "tool": "All",
+      "category": "PM",
+      "summary": "這是一筆範例手冊，示範 Tool Manual 書區的格式。請按「編輯」改成實際內容，或直接刪除。",
+      "content": "在這裡一行寫一個步驟\n步驟會自動編號\n可在「文件連結」欄貼上原始手冊 / SOP 的網址",
+      "keywords": "範例, PM, 復機",
+      "updated": "2026/12/23",
+      "link": "",
+      "image": ""
+    },
+    {
+      "id": "manual-sample-002",
+      "title": "【範例】Alarm 排除流程 (Troubleshooting)",
+      "tool": "All",
+      "category": "Troubleshooting",
+      "summary": "範例：把常見 alarm 的排除流程整理成一本手冊，AI 館員就能依內容回答。",
+      "content": "記錄 alarm code 與發生時間\n依手冊確認對應的 sensor / parts\n排除後記錄處置並回報",
+      "keywords": "範例, alarm, troubleshooting",
+      "updated": "2026/12/23",
+      "link": "",
+      "image": ""
+    }
+  ]
+}

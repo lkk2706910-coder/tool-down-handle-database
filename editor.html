@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TF2_EQ1 - Tool Down Handle Database</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Microsoft JhengHei", "PingFang TC", Arial, sans-serif;
+    margin: 0;
+    padding: 24px;
+    padding-bottom: 104px;   /* 預留空間, 避免最下方內容被右下角 AI 按鈕遮住 */
+    background: #f4f6f8;
+    color: #1f2933;
+  }
+  h1 {
+    font-size: 20px;
+    margin: 0 0 16px;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 2px solid #cbd5e1;
+    margin-bottom: 16px;
+  }
+  .tabs .tab {
+    background: #e2e8f0;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: bold;
+    margin-bottom: -2px;
+  }
+  .tabs .tab:hover { background: #cbd5e1; }
+  .tabs .tab.active {
+    background: #fff;
+    color: #1f3a5f;
+    border-bottom: 2px solid #fff;
+  }
+  /* 圖片儲存格 (Map / Location 等) */
+  td img.cell-img {
+    max-width: 200px;
+    max-height: 150px;
+    display: inline-block;
+    margin: 2px;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    vertical-align: top;
+    cursor: zoom-in;
+  }
+  td img.cell-img:hover { box-shadow: 0 0 0 2px #2563eb; }
+  /* 尾端「操作」欄 (刪除列按鈕) */
+  th.action-col, td.action-col {
+    width: 34px;
+    min-width: 34px;
+    text-align: center;
+    padding: 4px;
+    background: #f8fafc;
+  }
+  td.action-col { vertical-align: middle; }
+  .row-del {
+    border: none;
+    background: transparent;
+    color: #cbd5e1;
+    font-size: 14px;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  tbody tr:hover .row-del { color: #ef4444; }
+  .row-del:hover { background: #fee2e2; color: #dc2626; }
+  #imgLightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.82);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+  }
+  #imgLightbox.open { display: flex; }
+  #imgLightbox img {
+    max-width: 92vw;
+    max-height: 82vh;
+    background: #fff;
+    border-radius: 4px;
+    box-shadow: 0 6px 40px rgba(0, 0, 0, 0.6);
+    cursor: zoom-out;
+  }
+  #imgLightbox .lb-bar { margin-top: 16px; display: flex; gap: 10px; }
+  #imgLightbox .lb-bar button {
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 14px;
+    border: 1px solid #fff;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+  }
+  #imgLightbox .lb-bar button:hover { background: rgba(255, 255, 255, 0.25); }
+  #imgLightbox .lb-bar .lb-del { border-color: #fca5a5; color: #fecaca; }
+  #imgLightbox .lb-bar .lb-del:hover { background: rgba(220, 38, 38, 0.35); }
+  .toolbar {
+    margin-bottom: 12px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  button {
+    cursor: pointer;
+    border: 1px solid #2563eb;
+    background: #2563eb;
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 14px;
+  }
+  button:hover { background: #1d4ed8; }
+  button.secondary {
+    background: #fff;
+    color: #2563eb;
+  }
+  button.secondary:hover { background: #eff6ff; }
+  .table-wrap {
+    overflow-x: auto;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 900px;
+  }
+  caption {
+    caption-side: top;
+    text-align: left;
+    font-weight: bold;
+    font-size: 16px;
+    padding: 12px 12px 0;
+    color: #0f3d91;
+  }
+  th, td {
+    border: 1px solid #c4ccd4;
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: top;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  thead th {
+    background: #1f3a5f;
+    color: #fff;
+    white-space: nowrap;
+    position: relative;
+  }
+  tbody td.station-cell,
+  tbody td.issue-cell {
+    font-weight: bold;
+    white-space: nowrap;
+    background: #f0f4f8;
+  }
+  tbody td.station-cell {
+    vertical-align: middle;   /* 合併後置中, 對齊整個群組 */
+    text-align: center;
+  }
+  td[contenteditable], th .col-title[contenteditable] {
+    outline: none;
+  }
+  td[contenteditable]:focus {
+    background: #fffbe6 !important;
+    box-shadow: inset 0 0 0 2px #f59e0b;
+  }
+  ol { margin: 0; padding-left: 18px; }
+  .col-title {
+    display: inline-block;
+    min-width: 40px;
+  }
+  .col-title:focus {
+    background: rgba(255,255,255,0.2);
+    box-shadow: inset 0 0 0 1px #fff;
+  }
+  .remove-col {
+    border: none;
+    background: transparent;
+    color: #ffd1d1;
+    font-size: 14px;
+    padding: 0 0 0 6px;
+    line-height: 1;
+  }
+  .remove-col:hover { color: #fff; background: transparent; }
+  .hint {
+    font-size: 12px;
+    color: #6b7280;
+    margin: 8px 0 0;
+  }
+  .save-status {
+    font-size: 12px;
+    color: #6b7280;
+    align-self: center;
+  }
+  .save-status.ok    { color: #16a34a; }
+  .save-status.err   { color: #dc2626; }
+  .save-status.busy  { color: #2563eb; }
+
+  .searchbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  #searchInput {
+    flex: 0 1 360px;
+    max-width: 100%;
+    padding: 8px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 14px;
+  }
+  #searchInput:focus { outline: none; border-color: #2563eb; }
+  .search-status { font-size: 12px; color: #6b7280; }
+  tr.search-hidden { display: none; }
+  td.search-hit { background: #fff3a0 !important; }
+
+  /* ===== AI 助理窗格 ===== */
+  #aiFab {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    font-size: 24px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    z-index: 1000;
+    padding: 0;
+  }
+  #aiFab:hover { background: #1d4ed8; }
+
+  #aiPanel {
+    position: fixed;
+    right: 24px;
+    bottom: 92px;
+    width: 380px;
+    max-width: calc(100vw - 32px);
+    height: 540px;
+    max-height: calc(100vh - 120px);
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.28);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 1000;
+  }
+  #aiPanel.open { display: flex; }
+  #aiHeader {
+    background: #1f3a5f;
+    color: #fff;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #aiHeader strong { font-size: 15px; }
+  #aiClose {
+    background: transparent;
+    border: none;
+    color: #fff;
+    font-size: 18px;
+    padding: 0 4px;
+  }
+  #aiClose:hover { background: transparent; color: #ffd1d1; }
+  #aiMessages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    background: #f4f6f8;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .ai-msg {
+    margin-bottom: 10px;
+    display: flex;
+  }
+  .ai-msg.user { justify-content: flex-end; }
+  .ai-bubble {
+    max-width: 85%;
+    padding: 8px 11px;
+    border-radius: 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .ai-msg.user .ai-bubble { background: #2563eb; color: #fff; border-bottom-right-radius: 2px; }
+  .ai-msg.assistant .ai-bubble { background: #fff; border: 1px solid #d6dde4; border-bottom-left-radius: 2px; }
+  .ai-msg.system .ai-bubble { background: #fff7e0; border: 1px solid #f0d48a; color: #7a5b00; font-size: 12px; }
+  .ai-msg .ai-bubble img { max-width: 100%; border-radius: 6px; margin-top: 4px; display: block; }
+  #aiInputArea {
+    border-top: 1px solid #e2e8f0;
+    padding: 8px;
+    background: #fff;
+  }
+  #aiThumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  #aiThumbs .thumb { position: relative; }
+  #aiThumbs img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid #cbd5e1; }
+  #aiThumbs .thumb button {
+    position: absolute; top: -6px; right: -6px;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #ef4444; border: none; color: #fff;
+    font-size: 11px; line-height: 1; padding: 0;
+  }
+  #aiInputRow { display: flex; gap: 6px; align-items: flex-end; }
+  #aiInput {
+    flex: 1;
+    resize: none;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px;
+    font-family: inherit;
+    font-size: 13px;
+    max-height: 120px;
+  }
+  #aiInput:focus { outline: none; border-color: #2563eb; }
+  #aiAttachBtn, #aiSendBtn {
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+  #aiAttachBtn { background: #fff; color: #2563eb; border: 1px solid #cbd5e1; }
+  #aiSendBtn:disabled { opacity: 0.5; cursor: default; }
+  #aiHintBar { font-size: 11px; color: #94a3b8; margin-top: 4px; }
+</style>
+</head>
+<body>
+  <a href="index.html" style="display:inline-block;margin-bottom:10px;font-size:13px;color:#1a5fb4;text-decoration:none;font-weight:600">← 回 Tool Down 圖書館</a>
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-key="tooldown">Tool Down Handle Database</button>
+    <button class="tab" data-key="particle">Particle Lesson Learn</button>
+    <button class="tab" data-key="rules">T_EQ1 內規</button>
+  </div>
+
+  <h1 id="pageTitle">Tool Down Handle Database</h1>
+
+  <div class="toolbar">
+    <button id="addColBtn">＋ 新增欄位 (Add Column)</button>
+    <button id="addRowBtn" class="secondary">＋ 新增列 (Add Row)</button>
+    <button id="saveBtn" class="secondary">💾 儲存 (Save)</button>
+    <span id="saveStatus" class="save-status"></span>
+  </div>
+
+  <div class="searchbar">
+    <input id="searchInput" type="search" placeholder="🔍 關鍵字搜尋（跨所有欄位）…" autocomplete="off">
+    <button id="searchClear" class="secondary">清除</button>
+    <span id="searchStatus" class="search-status"></span>
+  </div>
+
+  <div class="table-wrap">
+    <table id="dataTable">
+      <caption>TF2_EQ1</caption>
+      <thead>
+        <tr id="headerRow">
+          <th><span class="col-title" contenteditable="true">station</span></th>
+          <th><span class="col-title" contenteditable="true">issue</span></th>
+          <th><span class="col-title" contenteditable="true">wafer handle</span></th>
+          <th><span class="col-title" contenteditable="true">EQ handle</span></th>
+          <th><span class="col-title" contenteditable="true">Monitor item</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="station-cell" contenteditable="true">RT</td>
+          <td class="issue-cell" contenteditable="true">RT down</td>
+          <td contenteditable="true">
+            <ol>
+              <li>確認照紀錄wafer實際位置</li>
+              <li>Unload 所有 wafer 回到 FOUP</li>
+              <li>RT斷定後，手動建立 UI wafer，再次確認該 wafer 位置</li>
+              <li>確認當下狀態解開異常後再回 FOUP</li>
+            </ol>
+          </td>
+          <td contenteditable="true">check RT硬碟／重設RT電腦</td>
+          <td contenteditable="true">PA/THK</td>
+        </tr>
+        <tr>
+          <td class="station-cell" contenteditable="true">FEC</td>
+          <td class="issue-cell" contenteditable="true">FEC down</td>
+          <td contenteditable="true">
+            <ol>
+              <li>確認照紀錄wafer實際位置 (但凡 FEC DOWN WAFER 佈署省 RUN 完 由 FDC 會)</li>
+              <li>FEC斷定後，須確認 FEC 產品 RUN 完</li>
+              <li>確認當下狀態解開異常後再回 FOUP (有可能 load port 上的產品會在 RUN 完成且移動圖示 RUN 到完 RUN 完，才可 Unload)</li>
+              <li>Unload 所有 load port 回到 FOUP</li>
+            </ol>
+          </td>
+          <td contenteditable="true">
+            <ol>
+              <li>check FEC 硬碟</li>
+              <li>check FEC POWER</li>
+              <li>重設 FEC 電腦</li>
+            </ol>
+          </td>
+          <td contenteditable="true">THK</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="hint">提示：所有儲存格與欄位標題皆可直接點擊編輯。圖片欄位可貼上截圖，點圖可放大。使用上方按鈕新增欄位或列。</p>
+
+  <!-- 圖片放大 lightbox -->
+  <div id="imgLightbox">
+    <img id="lightboxImg" alt="放大圖片">
+    <div class="lb-bar">
+      <button id="lbDelete" class="lb-del">🗑 刪除此圖</button>
+      <button id="lbClose">關閉 (Esc)</button>
+    </div>
+  </div>
+
+<script>
+  const table = document.getElementById('dataTable');
+  const headerRow = document.getElementById('headerRow');
+  const tbody = table.querySelector('tbody');
+
+  let searchActive = false;   // 搜尋進行中時, 表格維持「展開」狀態 (不合併 station)
+
+  // ===== 分頁設定 (allowColDelete: 該分頁的欄位標題是否顯示刪除鈕) =====
+  const TABS = {
+    tooldown: { title: 'Tool Down Handle Database' },
+    particle: { title: 'Particle Lesson Learn' },
+    rules:    { title: 'T_EQ1 內規', allowColDelete: true }
+  };
+  // 支援 editor.html#particle 這類連結直接開啟指定分頁 (圖書館頁會這樣連過來)
+  let currentKey = (function () {
+    const h = (location.hash || '').replace('#', '');
+    return TABS[h] ? h : 'tooldown';
+  })();
+  function dataUrl(key) { return 'data_store.aspx?key=' + encodeURIComponent(key); }
+
+  function headerTitles() {
+    return Array.from(headerRow.querySelectorAll('.col-title')).map(s => s.textContent.trim());
+  }
+
+  // 依欄位名稱替儲存格加上 label 樣式 (station / issue 兩欄要粗體灰底)
+  function tagLabelCell(td, headerName) {
+    const h = (headerName || '').toLowerCase();
+    td.classList.remove('station-cell', 'issue-cell');
+    if (h === 'station') td.classList.add('station-cell');
+    else if (h === 'issue') td.classList.add('issue-cell');
+  }
+
+  // ===== station 欄相同值自動合併 (rowspan) =====
+  // 模型: 「展開」狀態下每列都有完整的第 0 格 (station);「收合」狀態下
+  //       連續相同 station 的列, 只保留第一列的格子並設 rowspan, 其餘列移除該格。
+  //       因為同群組 station 值相同, 展開時直接用群組值補回即可, 不會遺失資料。
+  function stationText(td) {
+    return td ? td.textContent.replace(/\s+/g, ' ').trim() : '';
+  }
+
+  function expandStation() {
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    rows.forEach(tr => {
+      const first = tr.children[0];
+      if (first) first.removeAttribute('rowspan');
+    });
+    rows.forEach(tr => {
+      if (tr.dataset.merged === '1') {
+        let prev = tr.previousElementSibling;
+        while (prev && prev.dataset.merged === '1') prev = prev.previousElementSibling;
+        const val = prev ? stationText(prev.children[0]) : '';
+        const td = document.createElement('td');
+        td.contentEditable = 'true';
+        tagLabelCell(td, headerTitles()[0]);
+        td.textContent = val;
+        tr.insertBefore(td, tr.firstChild);
+        delete tr.dataset.merged;
+      }
+    });
+  }
+
+  // 把第一欄相同值的列穩定分組到一起 (依首次出現順序), 讓「重複但不相鄰」的值也能合併
+  function groupRowsByFirstCol() {
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    const order = [];           // group keys, first-occurrence order
+    const groups = new Map();
+    let emptySeq = 0;
+    rows.forEach(tr => {
+      const v = stationText(tr.children[0]);
+      const key = (v === '') ? (' empty' + (emptySeq++)) : v;  // empty stays singleton (in place)
+      if (!groups.has(key)) { groups.set(key, []); order.push(key); }
+      groups.get(key).push(tr);
+    });
+    order.forEach(key => groups.get(key).forEach(tr => tbody.appendChild(tr)));
+  }
+
+  function collapseStation() {
+    expandStation();   // 先正規化成展開狀態
+    if (searchActive) return;   // 搜尋中保持展開, 不做 rowspan 合併
+    groupRowsByFirstCol();      // 先把相同值的列聚在一起 (含不相鄰的重複值)
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    let i = 0;
+    while (i < rows.length) {
+      const masterCell = rows[i].children[0];
+      if (!masterCell) { i++; continue; }
+      const val = stationText(masterCell);
+      let j = i + 1;
+      while (j < rows.length && val !== '' && stationText(rows[j].children[0]) === val) j++;
+      const span = j - i;
+      if (span > 1) {
+        masterCell.setAttribute('rowspan', String(span));
+        for (let k = i + 1; k < j; k++) {
+          if (rows[k].children[0]) rows[k].children[0].remove();
+          rows[k].dataset.merged = '1';
+        }
+      }
+      i = j;
+    }
+  }
+
+  // 任何結構變更都包在「展開 → 變更 → 收合」之間, 讓其他程式碼都在完整格線上運作
+  function withExpanded(fn) {
+    expandStation();
+    const r = fn();
+    collapseStation();
+    return r;
+  }
+  // 給 AI 程式區塊使用
+  window.expandStation = expandStation;
+  window.collapseStation = collapseStation;
+  window.withExpanded = withExpanded;
+  window.tagLabelCell = tagLabelCell;
+
+  function makeHeaderCell(title) {
+    const th = document.createElement('th');
+    const span = document.createElement('span');
+    span.className = 'col-title';
+    span.contentEditable = 'true';
+    span.textContent = title;
+    th.appendChild(span);
+    // 只有允許刪欄的分頁 (如 T_EQ1 內規) 才顯示刪除鈕
+    if (TABS[currentKey] && TABS[currentKey].allowColDelete) {
+      const remove = document.createElement('button');
+      remove.className = 'remove-col';
+      remove.title = '刪除此欄位';
+      remove.textContent = '✕';
+      remove.addEventListener('click', () => removeColumn(th));
+      th.appendChild(remove);
+    }
+    return th;
+  }
+
+  function columnIndex(th) {
+    return Array.from(headerRow.children).indexOf(th);
+  }
+
+  // 尾端「操作」欄 (每列一個刪除鈕)。此欄不屬於資料模型:
+  // 不算進 headerTitles / 不被序列化 / 不參與 station 合併。
+  function makeActionHeader() {
+    const th = document.createElement('th');
+    th.className = 'action-col';
+    return th;
+  }
+  function makeActionCell() {
+    const td = document.createElement('td');
+    td.className = 'action-col';
+    td.contentEditable = 'false';
+    const btn = document.createElement('button');
+    btn.className = 'row-del';
+    btn.title = '刪除此列';
+    btn.textContent = '✕';
+    td.appendChild(btn);
+    return td;
+  }
+  function actionTh() { return headerRow.querySelector('th.action-col'); }
+  function ensureActionHeader() {
+    if (!actionTh()) headerRow.appendChild(makeActionHeader());
+  }
+
+  function deleteRow(tr) {
+    if (!tr) return;
+    if (!confirm('確定刪除此列？')) return;
+    withExpanded(() => { tr.remove(); });   // 展開後刪除, 再重新合併
+    if (searchActive) applySearch();
+    scheduleSave();
+  }
+
+  function addColumn() {
+    const name = prompt('請輸入新欄位名稱 (Enter new column name):', '新欄位');
+    if (name === null) return;
+    withExpanded(() => {
+      const at = actionTh();
+      headerRow.insertBefore(makeHeaderCell(name), at);   // 插在「操作」欄之前
+      tbody.querySelectorAll('tr').forEach(tr => {
+        const td = document.createElement('td');
+        td.contentEditable = 'true';
+        tagLabelCell(td, name);
+        tr.insertBefore(td, tr.querySelector('td.action-col'));
+      });
+    });
+    if (searchActive) applySearch();
+    scheduleSave();
+  }
+
+  function removeColumn(th) {
+    const idx = columnIndex(th);
+    if (idx < 0) return;
+    if (headerRow.querySelectorAll('.col-title').length <= 1) {
+      alert('至少需保留一個欄位。');
+      return;
+    }
+    if (!confirm('確定刪除欄位「' + th.querySelector('.col-title').textContent + '」？')) return;
+    withExpanded(() => {
+      th.remove();
+      tbody.querySelectorAll('tr').forEach(tr => {
+        if (tr.children[idx]) tr.children[idx].remove();
+      });
+    });
+    if (searchActive) applySearch();
+    scheduleSave();
+  }
+
+  function addRow() {
+    withExpanded(() => {
+      const titles = headerTitles();
+      const tr = document.createElement('tr');
+      titles.forEach(title => {
+        const td = document.createElement('td');
+        td.contentEditable = 'true';
+        tagLabelCell(td, title);
+        tr.appendChild(td);
+      });
+      tr.appendChild(makeActionCell());
+      tbody.appendChild(tr);
+    });
+    if (searchActive) applySearch();
+    scheduleSave();
+  }
+
+  // Rebuild the initial header cells through makeHeaderCell so they all
+  // share the same markup (editable title + remove button).
+  Array.from(headerRow.children).forEach(th => {
+    const title = th.querySelector('.col-title').textContent;
+    headerRow.replaceChild(makeHeaderCell(title), th);
+  });
+
+  // ===== 關鍵字搜尋 =====
+  const searchInput  = document.getElementById('searchInput');
+  const searchClear  = document.getElementById('searchClear');
+  const searchStatus = document.getElementById('searchStatus');
+
+  function applySearch() {
+    const q = (searchInput.value || '').trim().toLowerCase();
+    // 清掉上一輪的命中標記
+    tbody.querySelectorAll('td.search-hit').forEach(td => td.classList.remove('search-hit'));
+
+    if (!q) {
+      searchActive = false;
+      tbody.querySelectorAll('tr.search-hidden').forEach(tr => tr.classList.remove('search-hidden'));
+      searchStatus.textContent = '';
+      collapseStation();   // 還原 station 合併
+      return;
+    }
+
+    searchActive = true;
+    expandStation();        // 展開, 讓每列可獨立顯示/隱藏 (避免 rowspan 錯位)
+    let count = 0;
+    tbody.querySelectorAll('tr').forEach(tr => {
+      let hit = false;
+      Array.from(tr.children).forEach(td => {
+        if (td.classList.contains('action-col')) return;   // 操作欄不列入搜尋
+        if (td.textContent.toLowerCase().indexOf(q) !== -1) {
+          td.classList.add('search-hit');
+          hit = true;
+        }
+      });
+      tr.classList.toggle('search-hidden', !hit);
+      if (hit) count++;
+    });
+    searchStatus.textContent = count + ' 筆符合' + (count === 0 ? '（無）' : '');
+  }
+  // 給 AI / 其他結構變更後重新套用搜尋
+  window.refreshSearch = function () { if (searchActive) applySearch(); };
+
+  searchInput.addEventListener('input', applySearch);
+  searchClear.addEventListener('click', () => { searchInput.value = ''; applySearch(); searchInput.focus(); });
+
+  // 編輯完任何格後: 搜尋中→重新套用搜尋; 否則→重新計算 station 合併。都會存檔。
+  function afterEdit() {
+    setTimeout(() => {
+      if (searchActive) applySearch(); else collapseStation();
+      scheduleSave();
+    }, 0);
+  }
+  tbody.addEventListener('focusout', afterEdit);
+  headerRow.addEventListener('focusout', afterEdit);
+
+  // ===== 資料持久化 (data_store.aspx?key=<tab> <-> data_<tab>.json) =====
+  const statusEl = document.getElementById('saveStatus');
+  let saveTimer = null;
+  let suppressSave = false;   // 載入/渲染期間不要觸發存檔
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text || '';
+    statusEl.className = 'save-status' + (cls ? ' ' + cls : '');
+  }
+  function nowStr() {
+    const d = new Date();
+    const p = n => (n < 10 ? '0' : '') + n;
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function makeCellImg(src) {
+    const im = document.createElement('img');
+    im.className = 'cell-img';
+    im.src = src;
+    return im;
+  }
+  function appendCellText(td, text) {
+    if (Array.isArray(text)) {
+      if (text.length === 1) { td.appendChild(document.createTextNode(text[0])); return; }
+      const ol = document.createElement('ol');
+      text.forEach(t => { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); });
+      td.appendChild(ol);
+    } else if (text != null && text !== '') {
+      td.appendChild(document.createTextNode(String(text)));
+    }
+  }
+  // 讀取儲存格 → string | string[] | {text?, images:[dataURL,...]}
+  function readCellValue(td) {
+    const imgs = Array.from(td.querySelectorAll('img')).map(im => im.getAttribute('src'));
+    const ol = td.querySelector('ol');
+    if (imgs.length) {
+      const obj = { images: imgs };
+      const text = ol
+        ? Array.from(ol.querySelectorAll('li')).map(li => li.textContent.trim())
+        : td.textContent.trim();
+      if (Array.isArray(text) ? text.length : text) obj.text = text;
+      return obj;
+    }
+    if (ol) return Array.from(ol.querySelectorAll('li')).map(li => li.textContent.trim());
+    return td.textContent.trim();
+  }
+  function setCellValue(td, value) {
+    td.innerHTML = '';
+    if (value == null) return;
+    // 含圖片的 rich cell: {text?, images:[...]} 或 {img:...}
+    if (typeof value === 'object' && !Array.isArray(value) && (value.images || value.img || value.text != null)) {
+      const imgs = value.images || (value.img ? [value.img] : []);
+      appendCellText(td, value.text);
+      imgs.forEach(src => td.appendChild(makeCellImg(src)));
+      return;
+    }
+    if (Array.isArray(value)) {
+      const hasImg = value.some(v => v && typeof v === 'object' && (v.img || v.src));
+      if (hasImg) {
+        value.forEach(v => {
+          if (v && typeof v === 'object' && (v.img || v.src)) td.appendChild(makeCellImg(v.img || v.src));
+          else if (v != null && v !== '') { const d = document.createElement('div'); d.textContent = String(v); td.appendChild(d); }
+        });
+        return;
+      }
+      appendCellText(td, value);
+      return;
+    }
+    td.textContent = String(value);
+  }
+  // 給 AI 用: 把圖片 dataURL 換成佔位字串, 避免 base64 灌爆 prompt
+  function stripImagesFromValue(v) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && v.images) {
+      const tag = '[' + v.images.length + ' 張圖片]';
+      const hasText = v.text != null && (Array.isArray(v.text) ? v.text.length : v.text);
+      return hasText ? { text: v.text, images: tag } : tag;
+    }
+    return v;
+  }
+
+  // 把整個表格序列化成模型 (headers + rows)。opts.stripImages 給 AI 用 (去掉 base64)
+  function serializeTable(opts) {
+    const strip = opts && opts.stripImages;
+    expandStation();
+    const headers = headerTitles();
+    const rows = Array.from(tbody.querySelectorAll('tr')).map(tr => {
+      const obj = {};
+      let i = 0;
+      Array.from(tr.children).forEach(td => {
+        if (td.classList.contains('action-col')) return;   // 跳過「操作」欄
+        let v = readCellValue(td);
+        if (strip) v = stripImagesFromValue(v);
+        obj[headers[i] || ('col' + i)] = v;
+        i++;
+      });
+      return obj;
+    });
+    collapseStation();
+    return { title: table.querySelector('caption').textContent.trim(), headers: headers, rows: rows };
+  }
+
+  // 依模型重建整個表格
+  function renderFromData(data) {
+    if (!data || !Array.isArray(data.headers)) return false;
+    suppressSave = true;
+    if (data.title) table.querySelector('caption').textContent = data.title;
+    headerRow.innerHTML = '';
+    data.headers.forEach(h => headerRow.appendChild(makeHeaderCell(h)));
+    headerRow.appendChild(makeActionHeader());
+    tbody.innerHTML = '';
+    (data.rows || []).forEach(row => {
+      const tr = document.createElement('tr');
+      data.headers.forEach(h => {
+        const td = document.createElement('td');
+        td.contentEditable = 'true';
+        tagLabelCell(td, h);
+        let v = '';
+        if (h in row) v = row[h];
+        else {
+          const k = Object.keys(row).find(k => k.toLowerCase() === h.toLowerCase());
+          if (k) v = row[k];
+        }
+        setCellValue(td, v);
+        tr.appendChild(td);
+      });
+      tr.appendChild(makeActionCell());
+      tbody.appendChild(tr);
+    });
+    collapseStation();
+    suppressSave = false;
+    return true;
+  }
+
+  function scheduleSave() {
+    if (suppressSave) return;
+    clearTimeout(saveTimer);
+    setStatus('● 待儲存…', 'busy');
+    saveTimer = setTimeout(saveData, 800);
+  }
+
+  async function saveData() {
+    clearTimeout(saveTimer);
+    setStatus('儲存中…', 'busy');
+    const key = currentKey;
+    try {
+      const resp = await fetch(dataUrl(key), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(serializeTable())
+      });
+      if (resp.ok) setStatus('✓ 已儲存 ' + nowStr(), 'ok');
+      else {
+        const t = await resp.text();
+        setStatus('✕ 儲存失敗 (' + resp.status + ')', 'err');
+        console.error('save failed:', resp.status, t);
+      }
+    } catch (e) {
+      setStatus('✕ 無法連線儲存 (' + e.message + ')', 'err');
+    }
+  }
+
+  async function loadData() {
+    const key = currentKey;
+    try {
+      const resp = await fetch(dataUrl(key), { cache: 'no-store' });
+      if (resp.ok) {
+        const text = await resp.text();
+        if (text && text.trim() && text.trim()[0] === '{') {
+          renderFromData(JSON.parse(text));
+          setStatus('已載入伺服器資料', 'ok');
+          return;
+        }
+      }
+      // 204 / 空 / 無檔案 → 用內建預設
+      renderFromData(DEFAULTS[key]);
+      setStatus('使用預設資料 (尚未儲存)', '');
+    } catch (e) {
+      // file:// 直接開啟或後端未部署 → 用內建預設, 不報錯
+      renderFromData(DEFAULTS[key]);
+      setStatus('離線模式 (未連到 data_store.aspx)', '');
+    }
+  }
+
+  async function switchTab(key) {
+    if (key === currentKey || !TABS[key]) return;
+    clearTimeout(saveTimer);
+    await saveData();                 // 先把目前分頁存檔
+    // 清除搜尋狀態
+    searchInput.value = '';
+    searchActive = false;
+    tbody.querySelectorAll('tr.search-hidden').forEach(tr => tr.classList.remove('search-hidden'));
+    tbody.querySelectorAll('td.search-hit').forEach(td => td.classList.remove('search-hit'));
+    searchStatus.textContent = '';
+    currentKey = key;
+    updateTabUI();
+    await loadData();                 // 載入新分頁
+  }
+  function updateTabUI() {
+    document.querySelectorAll('#tabs .tab').forEach(b =>
+      b.classList.toggle('active', b.dataset.key === currentKey));
+    document.getElementById('pageTitle').textContent = TABS[currentKey].title;
+  }
+  document.querySelectorAll('#tabs .tab').forEach(b =>
+    b.addEventListener('click', () => switchTab(b.dataset.key)));
+
+  // 在儲存格內貼上圖片 → 以 base64 data URL 插入 <img> (Map / Location 等欄位)
+  tbody.addEventListener('paste', e => {
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    let handled = false;
+    for (const it of items) {
+      if (it.type && it.type.indexOf('image') === 0) {
+        const file = it.getAsFile();
+        if (!file) continue;
+        handled = true;
+        const td = document.activeElement && document.activeElement.closest
+          ? document.activeElement.closest('td') : null;
+        const r = new FileReader();
+        r.onload = () => {
+          if (td) td.appendChild(makeCellImg(r.result));
+          collapseStation();
+          scheduleSave();
+        };
+        r.readAsDataURL(file);
+      }
+    }
+    if (handled) e.preventDefault();   // 阻止把檔名/路徑當文字貼進去
+  });
+
+  // ===== 點擊圖片放大 (lightbox) =====
+  const lightbox    = document.getElementById('imgLightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  let lightboxSource = null;   // 目前放大的原始 <img>, 供刪除用
+
+  function openLightbox(imgEl) {
+    lightboxSource = imgEl;
+    lightboxImg.src = imgEl.src;
+    lightbox.classList.add('open');
+  }
+  function closeLightbox() {
+    lightbox.classList.remove('open');
+    lightboxImg.removeAttribute('src');
+    lightboxSource = null;
+  }
+  tbody.addEventListener('click', e => {
+    const del = e.target.closest ? e.target.closest('.row-del') : null;
+    if (del) { e.preventDefault(); deleteRow(del.closest('tr')); return; }
+    const img = e.target.closest ? e.target.closest('img.cell-img') : null;
+    if (img) { e.preventDefault(); openLightbox(img); }
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLightbox);
+  lightboxImg.addEventListener('click', closeLightbox);
+  lightbox.addEventListener('click', e => { if (e.target === lightbox) closeLightbox(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && lightbox.classList.contains('open')) closeLightbox();
+  });
+  document.getElementById('lbDelete').addEventListener('click', () => {
+    if (lightboxSource) {
+      lightboxSource.remove();
+      collapseStation();
+      scheduleSave();
+    }
+    closeLightbox();
+  });
+
+  // 給 AI 程式區塊使用
+  window.serializeTable = serializeTable;
+  window.scheduleSave = scheduleSave;
+  window.makeActionCell = makeActionCell;
+
+  document.getElementById('addColBtn').addEventListener('click', addColumn);
+  document.getElementById('addRowBtn').addEventListener('click', addRow);
+  document.getElementById('saveBtn').addEventListener('click', saveData);
+
+  // ===== 各分頁內建預設資料 (伺服器沒有資料時使用) =====
+  const DEFAULTS = {
+    tooldown: {
+      title: 'TF2_EQ1',
+      headers: ['station', 'issue', 'wafer handle', 'EQ handle', 'Monitor item'],
+      rows: [
+        {
+          'station': 'RT', 'issue': 'RT down',
+          'wafer handle': [
+            '確認照紀錄wafer實際位置',
+            'Unload 所有 wafer 回到 FOUP',
+            'RT斷定後，手動建立 UI wafer，再次確認該 wafer 位置',
+            '確認當下狀態解開異常後再回 FOUP'
+          ],
+          'EQ handle': 'check RT硬碟／重設RT電腦',
+          'Monitor item': 'PA/THK'
+        },
+        {
+          'station': 'FEC', 'issue': 'FEC down',
+          'wafer handle': [
+            '確認照紀錄wafer實際位置 (但凡 FEC DOWN WAFER 佈署省 RUN 完 由 FDC 會)',
+            'FEC斷定後，須確認 FEC 產品 RUN 完',
+            '確認當下狀態解開異常後再回 FOUP (有可能 load port 上的產品會在 RUN 完成且移動圖示 RUN 到完 RUN 完，才可 Unload)',
+            'Unload 所有 load port 回到 FOUP'
+          ],
+          'EQ handle': ['check FEC 硬碟', 'check FEC POWER', '重設 FEC 電腦'],
+          'Monitor item': 'THK'
+        }
+      ]
+    },
+    particle: {
+      title: 'Particle Lesson Learn',
+      headers: ['適用 entity', 'Map', 'Suspect', 'Location', 'Action', '機會點'],
+      rows: [
+        {
+          '適用 entity': 'All entity', 'Map': '', 'Suspect': 'Process kits abnormal', 'Location': '',
+          'Action': [
+            'Record process kits roughness by SD_PM',
+            'Open chamber 當下需紀錄 process kits gapping，並按原記錄裝回',
+            '自行清洗 target:3，大於 or 量測異常請直接更換',
+            'PA count>80ea 且 map 為對角時，無須再 dummy 直接降溫更換 top liner'
+          ],
+          '機會點': '1.CIP process kits(SA_HARP)'
+        },
+        {
+          '適用 entity': 'SACVD_HARP', 'Map': '', 'Suspect': 'Faceplate +Gas feed through', 'Location': '',
+          'Action': [
+            'Check mixer 孔洞有無異常',
+            'Faceplate 粗糙度/孔徑是否異常(RA<0.6)',
+            'TEFLON spacer 是否有毛邊(V6 to V7)'
+          ],
+          '機會點': ''
+        },
+        {
+          '適用 entity': 'SACVD_HARP', 'Map': '', 'Suspect': 'Heater', 'Location': '',
+          'Action': [
+            'Check chucking line 是否 condense powder',
+            'Check heater grounding rod 是否異常 (STI PURGE particle random, single sides)'
+          ],
+          '機會點': ''
+        },
+        {
+          '適用 entity': 'SACVD_HARP', 'Map': '', 'Suspect': 'Gas piping(Y-tube to TESOS divert/final weldment)', 'Location': '',
+          'Action': ['PA-3 NG trouble shooting guide'],
+          '機會點': ''
+        }
+      ]
+    },
+    rules: {
+      title: 'T_EQ1 內規',
+      headers: ['項目', '內容'],
+      rows: [
+        { '項目': '', '內容': '' },
+        { '項目': '', '內容': '' },
+        { '項目': '', '內容': '' }
+      ]
+    }
+  };
+
+  // 初始: 設定分頁外觀, 套用合併, 再從伺服器載入 (有資料就覆蓋預設)
+  updateTabUI();
+  collapseStation();
+  loadData();
+</script>
+
+  <!-- ===== AI 助理 ===== -->
+  <button id="aiFab" title="AI 助理">🤖</button>
+  <div id="aiPanel" role="dialog" aria-label="AI 助理">
+    <div id="aiHeader">
+      <strong>AI 助理</strong>
+      <button id="aiClose" title="關閉">✕</button>
+    </div>
+    <div id="aiMessages"></div>
+    <div id="aiInputArea">
+      <div id="aiThumbs"></div>
+      <div id="aiInputRow">
+        <button id="aiAttachBtn" title="附加圖片">📎</button>
+        <input id="aiFile" type="file" accept="image/*" multiple style="display:none">
+        <textarea id="aiInput" rows="1" placeholder="問我關於這個表格的問題，或貼上截圖讓我新增內容…"></textarea>
+        <button id="aiSendBtn">送出</button>
+      </div>
+      <div id="aiHintBar">可直接 Ctrl/⌘+V 貼上截圖 · Enter 送出 · Shift+Enter 換行</div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  const AI_API_URL = "ai_proxy.aspx";
+
+  const fab      = document.getElementById('aiFab');
+  const panel    = document.getElementById('aiPanel');
+  const closeBtn = document.getElementById('aiClose');
+  const msgsEl   = document.getElementById('aiMessages');
+  const inputEl  = document.getElementById('aiInput');
+  const sendBtn  = document.getElementById('aiSendBtn');
+  const attachBtn= document.getElementById('aiAttachBtn');
+  const fileEl   = document.getElementById('aiFile');
+  const thumbsEl = document.getElementById('aiThumbs');
+
+  const tableEl   = document.getElementById('dataTable');
+  const headerRow = document.getElementById('headerRow');
+  const tbody     = tableEl.querySelector('tbody');
+
+  let pendingImages = [];   // data URL 字串
+  const history = [];       // {role, text} 對話紀錄 (純文字)
+
+  // ---------- 讀取目前表格狀態 ----------
+  function headerTitles() {
+    return Array.from(headerRow.querySelectorAll('.col-title')).map(s => s.textContent.trim());
+  }
+  function readCell(td) {
+    const ol = td.querySelector('ol');
+    if (ol) return Array.from(ol.querySelectorAll('li')).map(li => li.textContent.trim());
+    return td.textContent.trim();
+  }
+  function getTableState() {
+    // 優先用主程式的序列化器 (已處理 station 合併 + 去除 base64 圖片)
+    if (window.serializeTable) return window.serializeTable({ stripImages: true });
+    if (window.expandStation) window.expandStation();
+    const headers = headerTitles();
+    const rows = Array.from(tbody.querySelectorAll('tr')).map(tr => {
+      const obj = {};
+      Array.from(tr.children).forEach((td, i) => { obj[headers[i] || ('col' + i)] = readCell(td); });
+      return obj;
+    });
+    if (window.collapseStation) window.collapseStation();
+    return {
+      title: tableEl.querySelector('caption').textContent.trim(),
+      headers: headers,
+      rows: rows
+    };
+  }
+
+  // ---------- 套用 AI 動作到表格 ----------
+  function setCell(td, value) {
+    td.innerHTML = '';
+    if (Array.isArray(value)) {
+      if (value.length === 1) { td.textContent = value[0]; return; }
+      const ol = document.createElement('ol');
+      value.forEach(v => { const li = document.createElement('li'); li.textContent = v; ol.appendChild(li); });
+      td.appendChild(ol);
+    } else {
+      td.textContent = (value == null) ? '' : String(value);
+    }
+  }
+  function tagLabel(td, header) {
+    if (window.tagLabelCell) window.tagLabelCell(td, header);
+  }
+  function addColumnFromAI(name, values) {
+    headerRow.insertBefore(makeHeaderCell(name || '新欄位'), headerRow.querySelector('th.action-col'));
+    Array.from(tbody.querySelectorAll('tr')).forEach((tr, i) => {
+      const td = document.createElement('td');
+      td.contentEditable = 'true';
+      tagLabel(td, name);
+      setCell(td, values ? values[i] : '');
+      tr.insertBefore(td, tr.querySelector('td.action-col'));
+    });
+  }
+  function addRowFromAI(cells) {
+    const headers = headerTitles();
+    const tr = document.createElement('tr');
+    headers.forEach(h => {
+      const td = document.createElement('td');
+      td.contentEditable = 'true';
+      tagLabel(td, h);
+      let val = '';
+      if (cells) {
+        if (h in cells) val = cells[h];
+        else {
+          const k = Object.keys(cells).find(k => k.toLowerCase() === h.toLowerCase());
+          if (k) val = cells[k];
+        }
+      }
+      setCell(td, val);
+      tr.appendChild(td);
+    });
+    if (window.makeActionCell) tr.appendChild(window.makeActionCell());
+    tbody.appendChild(tr);
+  }
+  function applyActions(actions) {
+    // 包在展開/收合之間, 套用後自動依 station 重新合併
+    const run = () => {
+      let applied = 0;
+      (actions || []).forEach(a => {
+        if (!a || !a.type) return;
+        if (a.type === 'add_column') { addColumnFromAI(a.name, a.values); applied++; }
+        else if (a.type === 'add_row') { addRowFromAI(a.cells || a.row); applied++; }
+      });
+      return applied;
+    };
+    const n = window.withExpanded ? window.withExpanded(run) : run();
+    if (n > 0) {
+      if (window.refreshSearch) window.refreshSearch();
+      if (window.scheduleSave) window.scheduleSave();
+    }
+    return n;
+  }
+
+  // ---------- 解析 AI 回覆中的 JSON 動作區塊 ----------
+  function extractActions(text) {
+    let actions = [];
+    let clean = text;
+    const re = /```(?:json)?\s*([\s\S]*?)```/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      try {
+        const obj = JSON.parse(m[1].trim());
+        const arr = Array.isArray(obj) ? obj : (obj.actions || (obj.type ? [obj] : []));
+        if (arr && arr.length) {
+          actions = actions.concat(arr);
+          clean = clean.replace(m[0], '').trim();
+        }
+      } catch (e) { /* 不是動作 JSON, 保留原文 */ }
+    }
+    return { actions, clean };
+  }
+
+  // ---------- UI ----------
+  function addBubble(role, text, images) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ai-msg ' + role;
+    const bubble = document.createElement('div');
+    bubble.className = 'ai-bubble';
+    if (text) bubble.appendChild(document.createTextNode(text));
+    (images || []).forEach(src => {
+      const img = document.createElement('img');
+      img.src = src;
+      bubble.appendChild(img);
+    });
+    wrap.appendChild(bubble);
+    msgsEl.appendChild(wrap);
+    msgsEl.scrollTop = msgsEl.scrollHeight;
+    return bubble;
+  }
+
+  function renderThumbs() {
+    thumbsEl.innerHTML = '';
+    pendingImages.forEach((src, idx) => {
+      const t = document.createElement('div');
+      t.className = 'thumb';
+      const img = document.createElement('img');
+      img.src = src;
+      const rm = document.createElement('button');
+      rm.textContent = '✕';
+      rm.title = '移除';
+      rm.addEventListener('click', () => { pendingImages.splice(idx, 1); renderThumbs(); });
+      t.appendChild(img);
+      t.appendChild(rm);
+      thumbsEl.appendChild(t);
+    });
+  }
+
+  function fileToDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+
+  // ---------- 送出到 AI ----------
+  const SYSTEM_PROMPT =
+    "你是一個嵌在網頁裡的 AI 助理。這個網頁是一份可編輯的機台知識表格資料庫，有多個分頁" +
+    "(例如『Tool Down 處理』與『Particle Lesson Learn』)。每次使用者訊息會附上「目前分頁」" +
+    "的完整內容 (JSON, 含 title / headers / rows)，請完全以此為準, 用對應的 headers 名稱回答與操作。\n\n" +
+    "當使用者要求新增資料、或你從附上的截圖辨識出應該加入表格的內容時，請：\n" +
+    "1) 先用繁體中文簡短說明你做了什麼；\n" +
+    "2) 再附上一段 ```json 程式區塊，格式如下 (只在需要修改表格時才附)：\n" +
+    "{\n" +
+    '  "actions": [\n' +
+    '    {"type":"add_row","cells":{"<header1>":"值","<某多步驟欄位>":["步驟1","步驟2"]}},\n' +
+    '    {"type":"add_column","name":"新欄位名","values":["列1的值","列2的值"]}\n' +
+    "  ]\n" +
+    "}\n" +
+    "規則：add_row 的 cells 的 key 必須對應目前分頁的 headers (照抄, 含中英文與空白)；" +
+    "多步驟內容請用字串陣列 (會自動轉成編號清單)。add_column 的 values 依列順序對齊，可省略。\n" +
+    "圖片欄位 (例如 Map / Location) 在 JSON 裡會以 \"[N 張圖片]\" 佔位顯示；你無法新增圖片，" +
+    "圖片需由使用者自行在儲存格內貼上, 所以這類欄位請留空字串。若只是回答問題就不要附 json。";
+
+  function buildMessages(userText, state, images) {
+    const messages = [{ role: 'system', content: SYSTEM_PROMPT }];
+    history.slice(-8).forEach(h => messages.push({ role: h.role, content: h.text }));
+
+    const hasImg = images && images.length;
+    const parts = [];
+    parts.push({
+      type: 'text',
+      text: '【目前表格內容 JSON】\n' + JSON.stringify(state, null, 0) +
+            '\n\n【使用者訊息】\n' + (userText || '(無文字)') +
+            (hasImg
+              ? '\n\n【附件】使用者附上了 ' + images.length + ' 張截圖。請直接判讀圖片中的表格/內容，' +
+                '抽取出要新增的列或欄並轉成 add_row / add_column 動作，不要反過來要求使用者用文字重述。'
+              : '')
+    });
+    (images || []).forEach(src => parts.push({ type: 'image_url', image_url: { url: src } }));
+    messages.push({ role: 'user', content: parts });
+    return messages;
+  }
+
+  async function send() {
+    const text = inputEl.value.trim();
+    if (!text && pendingImages.length === 0) return;
+
+    const imgs = pendingImages.slice();
+    addBubble('user', text, imgs);
+    history.push({ role: 'user', text: text || '(圖片)' });
+
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+    pendingImages = [];
+    renderThumbs();
+
+    sendBtn.disabled = true;
+    const thinking = addBubble('assistant', '思考中…');
+
+    try {
+      const messages = buildMessages(text, getTableState(), imgs);
+      const resp = await fetch(AI_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: messages })
+      });
+
+      const raw = await resp.text();
+      let data = null;
+      try { data = JSON.parse(raw); } catch (e) {}
+
+      // 未登入 (proxy 回 HTTP 200 + ok:false)
+      if (data && data.ok === false && data.error === 'needLogin') {
+        thinking.textContent = '🔒 尚未登入或登入逾時，無法使用 AI。請重新整理頁面以重新登入後再試一次。';
+        return;
+      }
+      // proxy 自己的錯誤 (HTTP 200 + ok:false + 其他 error)
+      if (data && data.ok === false && data.error) {
+        thinking.textContent = '⚠️ 發生錯誤：' + data.error;
+        return;
+      }
+
+      if (!resp.ok) {
+        const em = (data && data.error) ? (typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error))) : raw;
+        thinking.textContent = '⚠️ 發生錯誤 (' + resp.status + '): ' + em;
+        return;
+      }
+
+      const content = data && data.choices && data.choices[0] &&
+                      data.choices[0].message && data.choices[0].message.content;
+      if (!content) {
+        thinking.textContent = '⚠️ AI 沒有回覆內容。原始回應：' + raw.slice(0, 300);
+        return;
+      }
+
+      const { actions, clean } = extractActions(content);
+      thinking.textContent = clean || content;
+      history.push({ role: 'assistant', text: content });
+
+      if (actions.length) {
+        const n = applyActions(actions);
+        if (n > 0) addBubble('system', '✅ 已套用 ' + n + ' 項表格變更。');
+      }
+    } catch (err) {
+      thinking.textContent = '⚠️ 連線失敗：' + err.message + '（請確認 ai_proxy.aspx 已部署且 web.config 設定正確）';
+    } finally {
+      sendBtn.disabled = false;
+    }
+  }
+
+  // ---------- 事件 ----------
+  fab.addEventListener('click', () => {
+    panel.classList.toggle('open');
+    if (panel.classList.contains('open')) {
+      if (!msgsEl.dataset.greeted) {
+        addBubble('assistant', '你好！我可以讀懂這個表格的全部內容。你可以問我問題，或直接貼上截圖，我會幫你把內容新增到表格裡。');
+        msgsEl.dataset.greeted = '1';
+      }
+      inputEl.focus();
+    }
+  });
+  closeBtn.addEventListener('click', () => panel.classList.remove('open'));
+  sendBtn.addEventListener('click', send);
+
+  inputEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+  });
+
+  // 貼上截圖
+  inputEl.addEventListener('paste', async e => {
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    for (const it of items) {
+      if (it.type && it.type.indexOf('image') === 0) {
+        const file = it.getAsFile();
+        if (file) { pendingImages.push(await fileToDataURL(file)); renderThumbs(); }
+      }
+    }
+  });
+
+  // 附加圖片
+  attachBtn.addEventListener('click', () => fileEl.click());
+  fileEl.addEventListener('change', async () => {
+    for (const f of fileEl.files) {
+      if (f.type.indexOf('image') === 0) pendingImages.push(await fileToDataURL(f));
+    }
+    fileEl.value = '';
+    renderThumbs();
+  });
+})();
+</script>
+</body>
+</html>
